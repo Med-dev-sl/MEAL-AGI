@@ -12,10 +12,15 @@ function SiteHeader() {
         <a href="#principles">For MEAL teams</a>
       </nav>
 
-      <a className="header-cta" href="#platform">
-        See how it works
-        <ArrowIcon />
-      </a>
+      <div className="header-actions">
+        <a className="header-login" href="/login">
+          Sign in
+        </a>
+        <a className="header-cta" href="/signup">
+          Create account
+          <ArrowIcon />
+        </a>
+      </div>
     </header>
   )
 }

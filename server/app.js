@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import express from 'express'
 import session from 'express-session'
 import connectPgSimple from 'connect-pg-simple'
@@ -7,6 +8,7 @@ import { isProduction, sessionSecret } from './config.js'
 import adminRouter from './routes/admin.js'
 import authRouter from './routes/auth.js'
 import healthRouter from './routes/health.js'
+import platformOrganizationsRouter from './routes/platform-organizations.js'
 
 const PgStore = connectPgSimple(session)
 
@@ -15,6 +17,11 @@ export function createApp() {
 
   app.disable('x-powered-by')
   app.set('trust proxy', 'loopback')
+  app.use((request, response, next) => {
+    request.id = randomUUID()
+    response.setHeader('X-Request-ID', request.id)
+    next()
+  })
   app.use(helmet())
   app.use(express.json({ limit: '10kb' }))
   app.use(
@@ -39,6 +46,7 @@ export function createApp() {
   )
   app.use('/api/auth', authRouter)
   app.use('/api/admin', adminRouter)
+  app.use('/api/v1/platform/organizations', platformOrganizationsRouter)
   app.use('/api', healthRouter)
   app.use((error, _request, response, next) => {
     console.error('Unhandled API error:', error)

@@ -1,0 +1,336 @@
+.security-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.security-summary-card {
+  display: grid;
+  gap: 5px;
+  padding: 14px 15px;
+  border: 1px solid #e8e4ed;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 26px rgba(48, 32, 68, 0.035);
+}
+
+.security-summary-card span {
+  color: #777285;
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.security-summary-card strong {
+  color: #30283d;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+}
+
+.security-summary-card small {
+  color: #96909f;
+  font-size: 8.5px;
+}
+
+.security-filter-form {
+  display: grid;
+  grid-template-columns:
+    minmax(200px, 1.6fr) repeat(3, minmax(110px, 0.8fr))
+    repeat(2, minmax(120px, 0.7fr)) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.security-filter-form label,
+.security-pagination label {
+  display: grid;
+  gap: 6px;
+  color: #777184;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.security-filter-form input,
+.security-filter-form select,
+.security-pagination select {
+  width: 100%;
+  min-height: 37px;
+  padding: 8px 10px;
+  border: 1px solid #e8e4ed;
+  border-radius: 8px;
+  outline: none;
+  background: #fff;
+  color: #514960;
+  font: inherit;
+  font-size: 10px;
+}
+
+.security-filter-form input:focus,
+.security-filter-form select:focus,
+.security-pagination select:focus {
+  border-color: #bdabc9;
+  box-shadow: 0 0 0 3px rgba(67, 38, 107, 0.08);
+}
+
+.security-table-scroll {
+  overflow-x: auto;
+}
+
+.security-table {
+  width: 100%;
+  min-width: 940px;
+  border-collapse: collapse;
+  font-size: 9.5px;
+}
+
+.security-table th {
+  padding: 8px;
+  border-bottom: 1px solid #ece8f1;
+  color: #8a8495;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.security-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #f1eef5;
+  color: #514960;
+  vertical-align: top;
+}
+
+.security-table tbody tr:hover td {
+  background: #fbf9fd;
+}
+
+.security-table td strong {
+  display: block;
+  color: #383142;
+  font-size: 9.5px;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+
+.security-table td small {
+  display: block;
+  margin-top: 3px;
+  color: #8b8497;
+  font-size: 8.5px;
+}
+
+.security-table time {
+  color: #6c647a;
+  white-space: nowrap;
+}
+
+.security-empty {
+  padding: 26px 12px !important;
+  color: #8b8497 !important;
+  text-align: center;
+}
+
+.security-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.security-category-security {
+  background: #f3ecfb;
+  color: #5c3f7f;
+}
+
+.security-category-platform_operator {
+  background: #edf3fa;
+  color: #3f5f80;
+}
+
+.security-category-support {
+  background: #edf7ef;
+  color: #3e6e4d;
+}
+
+.security-severity-low {
+  background: #f1f0f4;
+  color: #6f687c;
+}
+
+.security-severity-medium {
+  background: #fff3e7;
+  color: #885c2e;
+}
+
+.security-severity-high,
+.security-severity-critical {
+  background: #fff0ec;
+  color: #964b33;
+}
+
+.security-outcome-success {
+  background: #edf7ef;
+  color: #3e6e4d;
+}
+
+.security-outcome-denied,
+.security-outcome-failed {
+  background: #fff0ec;
+  color: #964b33;
+}
+
+.security-outcome-pending {
+  background: #fff8e8;
+  color: #7d6227;
+}
+
+.security-detail-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #5c3f7f;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.security-detail-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.security-pagination {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.security-pagination label {
+  grid-template-columns: auto 80px;
+  align-items: center;
+  gap: 8px;
+}
+
+.security-pagination-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.security-event-detail {
+  margin-top: 16px;
+}
+
+.security-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px 18px;
+  margin: 0 0 16px;
+}
+
+.security-detail-grid div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.security-detail-grid dt {
+  color: #8a8495;
+  font-size: 8.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.security-detail-grid dd {
+  margin: 0;
+  color: #443c50;
+  font-size: 9.5px;
+  word-break: break-word;
+}
+
+.security-changes h3,
+.security-related-events h3 {
+  margin: 0 0 8px;
+  color: #514960;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.security-related-events {
+  margin-bottom: 14px;
+}
+
+.security-related-events p {
+  margin: 0;
+  color: #777285;
+  font-size: 9px;
+  word-break: break-all;
+}
+
+.security-changes pre {
+  max-height: 280px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #ece8f1;
+  border-radius: 9px;
+  background: #faf8fc;
+  color: #4f465c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 1180px) {
+  .security-summary-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .security-filter-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .security-search-field {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  .security-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .security-filter-form {
+    grid-template-columns: 1fr;
+  }
+
+  .security-search-field {
+    grid-column: auto;
+  }
+
+  .security-pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .security-pagination-controls {
+    justify-content: flex-end;
+  }
+}

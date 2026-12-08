@@ -1,0 +1,30 @@
+databases:
+  - name: meal-agi-db
+    databaseName: meal_agi
+    user: meal_agi
+    plan: free
+
+services:
+  - type: web
+    name: meal-agi-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: meal-agi-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: APP_BASE_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false

@@ -14,6 +14,12 @@ import platformUsersRouter, { platformRolesRouter } from './routes/platform-user
 import platformAuthRouter from './routes/platform-auth.js'
 import platformSupportRouter from './routes/platform-support.js'
 import platformSecurityRouter from './routes/platform-security.js'
+import platformHealthRouter from './routes/platform-health.js'
+import platformConfigRouter from './routes/platform-config.js'
+import platformIntegrationsRouter, {
+  organizationRouter as organizationIntegrationsRouter,
+} from './routes/platform-integrations.js'
+import { recordRequestMetric } from './health/request-metrics.js'
 
 const PgStore = connectPgSimple(session)
 
@@ -21,10 +27,19 @@ export function createApp() {
   const app = express()
 
   app.disable('x-powered-by')
-  app.set('trust proxy', 'loopback')
+  // Render (and Vercel when proxying) terminates TLS in front of the app.
+  // Trust one hop so secure cookies, rate limiting, and client IPs work.
+  app.set('trust proxy', isProduction ? 1 : 'loopback')
   app.use((request, response, next) => {
     request.id = randomUUID()
     response.setHeader('X-Request-ID', request.id)
+    const startedAt = process.hrtime.bigint()
+    response.on('finish', () => {
+      recordRequestMetric({
+        durationMs: Number(process.hrtime.bigint() - startedAt) / 1e6,
+        statusCode: response.statusCode,
+      })
+    })
     next()
   })
   app.use(helmet())
@@ -57,6 +72,10 @@ export function createApp() {
   app.use('/api/v1/platform/roles', platformRolesRouter)
   app.use('/api/v1/platform/support', platformSupportRouter)
   app.use('/api/v1/platform', platformSecurityRouter)
+  app.use('/api/v1/platform', platformHealthRouter)
+  app.use('/api/v1/platform', platformConfigRouter)
+  app.use('/api/v1/platform', platformIntegrationsRouter)
+  app.use('/api/v1', organizationIntegrationsRouter)
   app.use('/api/v1/platform', platformPlansRouter)
   app.use('/api', healthRouter)
   app.use((error, _request, response, next) => {

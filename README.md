@@ -170,5 +170,167 @@ Protected endpoints include `GET /api/v1/platform/users`,
 `POST /api/v1/platform/users/:id/cancel-invitation`. API startup applies the
 platform-user database migration.
 
+## System health
+
+The **System health** module is the superadmin operations view for service
+availability, latency, queues, integrations, incidents, and maintenance. It is
+mounted at `/api/v1/platform/health` and is exposed in the dashboard under
+**System health**.
+
+Health data comes from live application checks wherever a source exists:
+
+- Web/API state and rolling 15-minute latency percentiles and 5xx error rate
+  from in-process request metrics.
+- PostgreSQL connectivity, query latency, database size, and connection-pool
+  saturation.
+- Audit-pipeline write verification using a rolled-back probe event, plus the
+  age of the latest audit event.
+- Email/invitation provider configuration.
+- Enabled component inventory, threshold rules, alerts, incidents, and
+  maintenance windows from the `health_*`, `alerts`, `incidents`, and
+  `maintenance_windows` tables.
+
+Components without a connected telemetry source are reported as **Unknown**,
+never as healthy. In the current release that includes background queues and
+workers, submission processing, OIDC identity, object storage, backups, mobile
+sync, and the AI provider. Unknown critical components raise a high-severity
+telemetry-gap alert so the gap stays visible. Connect the corresponding
+worker/queue, storage, OIDC, backup, mobile, and AI telemetry before treating
+the platform as fully monitored.
+
+Permissions are `platform.health.read`, `platform.health.diagnostics.read`,
+`platform.alerts.manage`, `platform.incidents.manage`,
+`platform.maintenance.manage`, and `platform.health.actions.execute`. The
+`platform_superadmin` role receives all of them; security auditors and
+read-only platform roles receive health read access.
+
+Operators can search alerts, acknowledge or resolve them, assign them to
+themselves, and link them to incidents. Incidents carry an owner, status,
+affected components, customer impact summary, internal notes, and an append-only
+timeline. Maintenance windows keep the customer-facing message separate from
+internal notes and temporarily override affected component state.
+
+Diagnostic exports contain aggregate metrics and sanitized operational metadata
+only; request/response bodies, cookies, tokens, MFA values, form answers,
+uploaded content, and incident internal notes are excluded. A correlation-ID
+lookup returns audit metadata for one request. The export is stored for 24 hours
+and the creation is audited.
+
+This release deliberately does not expose arbitrary SQL, shell access, direct
+database writes, unrestricted log downloads, tenant content, impersonation, or
+bulk job replay. `POST /health/actions/:id/execute` rejects every action type
+until allowlisted, idempotent remediation is reviewed and enabled.
+
+Every alert acknowledgment, incident change, maintenance change, diagnostic
+export, and rejected action writes an append-only platform security event, so
+the changes also appear in **Security and audit**.
+
+## Integrations and AI settings
+
+The **Integrations and AI settings** module is permission-gated and available
+from the superadmin dashboard and the platform staff console. It separates
+provider configuration, AI model/policy/prompt governance, independent
+high-risk change approval, aggregate usage, and change history. Stored
+credentials are secret-manager references only; secret values are never
+accepted by these APIs or returned to the browser. Provider endpoints are
+restricted to seeded allowlisted domains, and connection scopes are checked
+against the provider catalogue.
+
+Connection tests currently perform configuration preflight only. No external
+provider request is made because managed-secret resolution is not connected.
+Likewise, model and prompt registration are governance metadata only: an AI
+inference runtime is not enabled. AI policy fails closed unless the platform
+is enabled, an approved production model and active policy exist, the plan is
+entitled, the organization has opted in under the current policy, and the user
+is authorized as that organization's owner. Direct NGO settings and usage
+endpoints reject platform staff; full NGO membership/owner settings are not
+surfaced until the NGO dashboard and identity services are available.
+
+Safeguarding, restricted feedback, direct identifiers, and authentication
+data remain excluded; provider training on NGO data is prohibited; AI output
+requires human review. Organization opt-in defaults off. High-risk production
+changes require a second platform approver, with a time-limited email
+re-verification for sensitive activation controls. This is not MFA. OIDC and
+MFA configuration are not provided by this module.
+
+## Deployment: Vercel frontend + Render API
+
+The frontend is a static Vite build, and the API is a Node/Express service with
+PostgreSQL. The recommended split deployment keeps browser requests same-origin:
+Vercel serves the frontend and proxies `/api/*` to Render. This avoids CORS and
+third-party-cookie problems with the session and CSRF cookies.
+
+### 1. Deploy the API and database on Render
+
+The repository includes `render.yaml`, which defines a Node web service and a
+PostgreSQL database. In Render, choose **New → Blueprint**, select the
+repository, and apply the blueprint. If you prefer manual setup, create a
+PostgreSQL instance and a Web Service with:
+
+- Runtime: Node (Node 22; see `.nvmrc`)
+- Build command: `npm ci --omit=dev`
+- Start command: `npm start`
+- Health check path: `/api/health`
+
+Set these environment variables on the web service:
+
+| Variable | Value |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | Render PostgreSQL **internal** connection string |
+| `SESSION_SECRET` | At least 32 random bytes, e.g. `openssl rand -hex 32` |
+| `APP_BASE_URL` | The Vercel production URL, e.g. `https://meal-agi.vercel.app` |
+| `RESEND_API_KEY` | Resend API key |
+| `RESEND_FROM_EMAIL` | A sender verified in Resend |
+
+Database migrations run automatically when the service starts. After the first
+deploy, open the Render **Shell** and create the first superadmin:
+
+```sh
+npm run admin:create-superadmin
+```
+
+Optionally seed the three level plans:
+
+```sh
+npm run db:seed-plans
+```
+
+Confirm the API is healthy at `https://<service>.onrender.com/api/health`.
+
+### 2. Deploy the frontend on Vercel
+
+1. Import the repository in Vercel.
+2. Framework preset: **Vite**; build command `npm run build`; output directory
+   `dist`.
+3. Edit `vercel.json` and replace
+   `REPLACE-WITH-YOUR-RENDER-SERVICE.onrender.com` with the real Render host
+   from step 1.
+4. Deploy.
+
+`vercel.json` contains two rewrites:
+
+- `/api/:path*` → the Render API, so the browser keeps talking to the Vercel
+  origin and cookies remain first-party.
+- `/(.*)` → `/index.html`, so client-side routes such as `/login` and
+  `/dashboard` load correctly.
+
+No CORS configuration or frontend API URL environment variable is required.
+After Vercel assigns the final domain, set `APP_BASE_URL` on Render to that exact
+HTTPS origin and redeploy the API so invitation links and email flows point to
+the frontend.
+
+### Production notes
+
+- Render free web services spin down when idle, so the first request after idle
+  may be slow. Use a paid instance for production.
+- Render’s free PostgreSQL plan is time-limited. Use a paid database for
+  production data.
+- Resend requires a verified sender; use a domain you control for real users.
+- Keep `DATABASE_URL`, `SESSION_SECRET`, and `RESEND_API_KEY` only in Render’s
+  environment settings. Never expose them through Vite variables.
+- The API listens on `0.0.0.0` and trusts one reverse-proxy hop in production so
+  secure cookies and rate limiting work behind Render/Vercel.
+
 Stop PostgreSQL with `npm run db:down`. The database data is stored in the
 `postgres_data` Docker volume and is preserved when the container is stopped.

@@ -91,6 +91,37 @@ function PlatformStaffConsole() {
                 </a>
               </p>
             )}
+            {user.permissions.some((permission) =>
+              [
+                'platform.config.read',
+                'platform.config.draft',
+                'platform.config.activate',
+                'platform.config.rollback',
+                'platform.config.approve',
+                'platform.features.manage',
+                'platform.config.audit.read',
+              ].includes(permission),
+            ) && (
+              <p>
+                <a className="pum-primary-button" href="/platform/configuration">
+                  Open platform configuration
+                </a>
+              </p>
+            )}
+            {user.permissions.some((permission) =>
+              [
+                'platform.integrations.read',
+                'platform.integrations.manage',
+                'platform.ai.settings.read',
+                'platform.ai.audit.read',
+              ].includes(permission),
+            ) && (
+              <p>
+                <a className="pum-primary-button" href="/platform/integrations">
+                  Open integrations and AI settings
+                </a>
+              </p>
+            )}
           </>
         )}
         <button

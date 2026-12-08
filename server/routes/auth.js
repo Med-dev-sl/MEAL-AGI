@@ -10,7 +10,6 @@ import {
 import { getSessionUser } from '../auth/session.js'
 import { resendConfigured, sendEmailCode } from '../email/resend.js'
 import { pool } from '../db/pool.js'
-import { writeSecurityEvent } from '../security/events.js'
 import { isProduction } from '../config.js'
 
 const router = Router()

@@ -8,7 +8,9 @@ import AdminDashboard from './components/AdminDashboard.jsx'
 import AuthPage from './components/AuthPage.jsx'
 import PlatformInvitationNotice from './components/PlatformInvitationNotice.jsx'
 import PlatformStaffConsole from './components/PlatformStaffConsole.jsx'
+import PlatformConfiguration from './components/PlatformConfiguration.jsx'
 import SupportAccess from './components/SupportAccess.jsx'
+import IntegrationsAI from './components/IntegrationsAI.jsx'
 import './App.css'
 
 function App() {
@@ -28,6 +30,10 @@ function App() {
       document.title = 'Platform staff access — MEAL AGI'
     } else if (path === '/platform/support') {
       document.title = 'Support access — MEAL AGI'
+    } else if (path === '/platform/configuration') {
+      document.title = 'Platform configuration — MEAL AGI'
+    } else if (path === '/platform/integrations') {
+      document.title = 'Integrations and AI settings — MEAL AGI'
     }
   }, [path])
 
@@ -41,6 +47,26 @@ function App() {
         <section>
           <a href="/platform/console">Back to platform staff access</a>
           <SupportAccess />
+        </section>
+      </main>
+    )
+  }
+  if (path === '/platform/configuration') {
+    return (
+      <main className="platform-access-page">
+        <section>
+          <a href="/platform/console">Back to platform staff access</a>
+          <PlatformConfiguration />
+        </section>
+      </main>
+    )
+  }
+  if (path === '/platform/integrations') {
+    return (
+      <main className="platform-access-page">
+        <section>
+          <a href="/platform/console">Back to platform staff access</a>
+          <IntegrationsAI />
         </section>
       </main>
     )

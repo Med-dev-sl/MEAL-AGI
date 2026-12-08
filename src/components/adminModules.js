@@ -51,12 +51,14 @@ const adminModules = [
     title: 'System health',
     description:
       'Monitor service availability, database connectivity, and background operations.',
+    available: true,
   },
   {
     id: 'configuration',
     label: 'Platform configuration',
     icon: 'configuration',
     title: 'Platform configuration',
+    available: true,
     description:
       'Configure shared platform defaults and organization-wide settings.',
   },
@@ -66,7 +68,8 @@ const adminModules = [
     icon: 'integrations',
     title: 'Integrations and AI settings',
     description:
-      'Manage connected services and configure how AI features are made available.',
+      'Manage approved provider connections, AI model policy, usage, and governance.',
+    available: true,
   },
   {
     id: 'releases',

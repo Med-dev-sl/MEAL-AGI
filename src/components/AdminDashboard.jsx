@@ -8,6 +8,9 @@ import PlansUsage from './PlansUsage.jsx'
 import PlatformUserManagement from './PlatformUserManagement.jsx'
 import SupportAccess from './SupportAccess.jsx'
 import SecurityAudit from './SecurityAudit.jsx'
+import SystemHealth from './SystemHealth.jsx'
+import PlatformConfiguration from './PlatformConfiguration.jsx'
+import IntegrationsAI from './IntegrationsAI.jsx'
 import './AdminDashboard.css'
 
 function AdminDashboard() {
@@ -190,6 +193,12 @@ function AdminDashboard() {
             <SupportAccess />
           ) : activeSection === 'security' ? (
             <SecurityAudit />
+          ) : activeSection === 'health' ? (
+            <SystemHealth />
+          ) : activeSection === 'configuration' ? (
+            <PlatformConfiguration />
+          ) : activeSection === 'integrations' ? (
+            <IntegrationsAI />
           ) : activeSection !== 'overview' && activeModule ? (
             <AdminModulePlaceholder
               module={activeModule}

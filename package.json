@@ -3,7 +3,11 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
+    "start": "node server/index.js",
     "dev": "vite",
     "server": "node server/index.js",
     "server:dev": "node --watch server/index.js",

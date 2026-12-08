@@ -1,36 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import Brand from './Brand.jsx'
 
 function AuthPage({ mode }) {
   const isSignup = mode === 'signup'
   const [notice, setNotice] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [oidcEnabled, setOidcEnabled] = useState(false)
-  const [oidcChecked, setOidcChecked] = useState(false)
-  const [oidcCheckFailed, setOidcCheckFailed] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    async function checkPlatformSignIn() {
-      try {
-        const response = await fetch('/api/platform-auth/config', {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        })
-        const result = await response.json()
-        if (!response.ok) throw new Error('Sign-in configuration request failed.')
-        if (active && response.ok) setOidcEnabled(result.enabled)
-      } catch {
-        if (active) setOidcCheckFailed(true)
-      } finally {
-        if (active) setOidcChecked(true)
-      }
-    }
-    checkPlatformSignIn()
-    return () => {
-      active = false
-    }
-  }, [])
+  const [codeRequested, setCodeRequested] = useState(false)
+  const [email, setEmail] = useState('')
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -38,6 +14,7 @@ function AuthPage({ mode }) {
     setSubmitting(true)
 
     const formData = new FormData(event.currentTarget)
+    const enteredEmail = codeRequested ? email : formData.get('email')
 
     try {
       const csrfResponse = await fetch('/api/auth/csrf', {
@@ -49,18 +26,22 @@ function AuthPage({ mode }) {
       }
 
       const { csrfToken } = await csrfResponse.json()
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': csrfToken,
+      const response = await fetch(
+        codeRequested ? '/api/auth/verify' : '/api/auth/login',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken,
+          },
+          body: JSON.stringify(
+            codeRequested
+              ? { email, code: formData.get('code') }
+              : { email: enteredEmail },
+          ),
         },
-        body: JSON.stringify({
-          email: formData.get('email'),
-          password: formData.get('password'),
-        }),
-      })
+      )
       const result = await response.json()
 
       if (!response.ok) {
@@ -68,16 +49,18 @@ function AuthPage({ mode }) {
         return
       }
 
-      window.location.assign('/dashboard')
+      if (codeRequested) {
+        window.location.assign(result.redirectTo)
+      } else {
+        setEmail(enteredEmail)
+        setCodeRequested(true)
+        setNotice(result.message)
+      }
     } catch {
       setNotice('Unable to reach the sign-in service. Please try again.')
     } finally {
       setSubmitting(false)
     }
-  }
-
-  function showPasswordResetNotice() {
-    setNotice('Password reset is not available yet. Contact your platform administrator.')
   }
 
   return (
@@ -120,7 +103,7 @@ function AuthPage({ mode }) {
           <p className="auth-intro">
             {isSignup
               ? 'MEAL AGI accounts are created by a platform superadmin.'
-              : 'Pick up where your organization left off.'}
+              : 'We’ll email you a one-time verification code.'}
           </p>
 
           {isSignup ? (
@@ -134,57 +117,63 @@ function AuthPage({ mode }) {
                 Go to sign in <span aria-hidden="true">→</span>
               </a>
             </div>
-          ) : !oidcChecked ? (
-            <p className="auth-status" role="status">Checking secure sign-in options…</p>
-          ) : oidcCheckFailed ? (
-            <p className="auth-status" role="alert">
-              Could not check secure sign-in configuration. Reload this page before continuing.
-            </p>
-          ) : oidcEnabled ? (
-            <div className="auth-invite-only">
-              <p>
-                Platform staff sign in through the configured organization identity
-                provider. Privileged roles require MFA.
-              </p>
-              <a className="auth-submit auth-submit-link" href="/api/platform-auth/login">
-                Continue with organization sign-in <span aria-hidden="true">→</span>
-              </a>
-            </div>
           ) : (
             <form className="auth-form" onSubmit={handleSubmit}>
               <label htmlFor="email">Work email</label>
               <input
-                autoComplete="username"
+                autoComplete="email"
+                disabled={codeRequested}
                 id="email"
                 name="email"
+                onChange={(event) => setEmail(event.target.value)}
                 placeholder="you@organization.org"
                 required
                 type="email"
+                value={email}
               />
 
-              <div className="auth-password-label">
-                <label htmlFor="password">Password</label>
-                <button onClick={showPasswordResetNotice} type="button">
-                  Forgot password?
-                </button>
-              </div>
-              <input
-                autoComplete="current-password"
-                id="password"
-                name="password"
-                placeholder="Enter your password"
-                required
-                type="password"
-              />
+              {codeRequested && (
+                <label htmlFor="code">
+                  Six-digit verification code
+                  <input
+                    autoComplete="one-time-code"
+                    id="code"
+                    inputMode="numeric"
+                    maxLength={6}
+                    name="code"
+                    pattern="[0-9]{6}"
+                    placeholder="000000"
+                    required
+                  />
+                </label>
+              )}
 
               <button
                 className="auth-submit"
                 disabled={submitting}
                 type="submit"
               >
-                {submitting ? 'Signing in…' : 'Sign in'}
+                {submitting
+                  ? codeRequested
+                    ? 'Verifying…'
+                    : 'Sending code…'
+                  : codeRequested
+                    ? 'Verify code and sign in'
+                    : 'Send verification code'}
                 <span aria-hidden="true">→</span>
               </button>
+              {codeRequested && (
+                <button
+                  className="auth-switch"
+                  onClick={() => {
+                    setCodeRequested(false)
+                    setNotice('')
+                  }}
+                  type="button"
+                >
+                  Use a different email
+                </button>
+              )}
               <p className="auth-status" aria-live="polite" role="status">
                 {notice}
               </p>

@@ -70,8 +70,8 @@ function PlatformStaffConsole() {
                 <dd>{user.roles.join(', ')}</dd>
               </div>
               <div>
-                <dt>MFA state</dt>
-                <dd>{user.mfaState}</dd>
+                <dt>Sign-in method</dt>
+                <dd>Email verification code</dd>
               </div>
             </dl>
             <section aria-labelledby="platform-capabilities-title">
@@ -84,6 +84,13 @@ function PlatformStaffConsole() {
                 <p>No active platform capabilities are assigned.</p>
               )}
             </section>
+            {user.permissions.includes('platform.support_access.request') && (
+              <p>
+                <a className="pum-primary-button" href="/platform/support">
+                  Open support access
+                </a>
+              </p>
+            )}
           </>
         )}
         <button

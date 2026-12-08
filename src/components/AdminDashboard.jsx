@@ -6,6 +6,8 @@ import adminModules from './adminModules.js'
 import OrganizationManagement from './OrganizationManagement.jsx'
 import PlansUsage from './PlansUsage.jsx'
 import PlatformUserManagement from './PlatformUserManagement.jsx'
+import SupportAccess from './SupportAccess.jsx'
+import SecurityAudit from './SecurityAudit.jsx'
 import './AdminDashboard.css'
 
 function AdminDashboard() {
@@ -184,6 +186,10 @@ function AdminDashboard() {
             <PlansUsage />
           ) : activeSection === 'users' ? (
             <PlatformUserManagement />
+          ) : activeSection === 'support' ? (
+            <SupportAccess />
+          ) : activeSection === 'security' ? (
+            <SecurityAudit />
           ) : activeSection !== 'overview' && activeModule ? (
             <AdminModulePlaceholder
               module={activeModule}

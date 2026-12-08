@@ -1,0 +1,248 @@
+.support-access-banner {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 16px;
+  padding: 13px 15px;
+  border: 1px solid #ddcfee;
+  border-radius: 10px;
+  background: #f7f2fc;
+  color: #594474;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.support-access-banner strong {
+  font-size: 11px;
+}
+
+.support-organization-search {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.7fr) minmax(220px, 1.7fr) auto;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.support-organization-search label,
+.support-request-form label {
+  display: grid;
+  gap: 6px;
+  color: #777184;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.support-organization-search input,
+.support-request-form input,
+.support-request-form select,
+.support-request-form textarea {
+  width: 100%;
+  min-height: 37px;
+  padding: 8px 10px;
+  border: 1px solid #e8e4ed;
+  border-radius: 8px;
+  outline: none;
+  background: #fff;
+  color: #514960;
+  font: inherit;
+  font-size: 10px;
+}
+
+.support-request-form textarea {
+  resize: vertical;
+}
+
+.support-request-form {
+  display: grid;
+  gap: 12px;
+}
+
+.support-purpose-field {
+  grid-column: 1 / -1;
+}
+
+.support-organization-results,
+.support-request-list,
+.support-event-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.support-organization-results {
+  margin-bottom: 12px;
+}
+
+.support-organization-results li,
+.support-request-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 12px;
+  border: 1px solid #ebe7f0;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.support-organization-results li > span,
+.support-request-list li > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.support-organization-results strong,
+.support-request-list strong {
+  color: #383142;
+  font-size: 10px;
+}
+
+.support-organization-results small,
+.support-request-list small,
+.support-request-list span {
+  color: #777285;
+  font-size: 9px;
+}
+
+.support-selected-organization {
+  margin: 0 0 12px;
+  color: #5a466f;
+  font-size: 10px;
+}
+
+.support-requests-section,
+.support-metadata-panel {
+  margin: 18px 0;
+  padding: 17px;
+  border: 1px solid #e8e4ed;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.support-requests-section .pum-form-heading,
+.support-metadata-panel .pum-form-heading {
+  align-items: center;
+}
+
+.support-request-list li {
+  align-items: flex-start;
+}
+
+.support-request-list p {
+  margin: 2px 0 0;
+  color: #6c6575;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.support-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.support-closed-label,
+.support-empty-state {
+  color: #777285;
+  font-size: 10px;
+}
+
+.support-metadata-panel h3 {
+  margin: 20px 0 10px;
+  color: #3b3347;
+  font-size: 13px;
+}
+
+.support-metadata-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin: 0;
+}
+
+.support-metadata-grid > div,
+.support-usage-list > div {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid #ebe7f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.support-metadata-grid dt {
+  color: #777285;
+  font-size: 9px;
+}
+
+.support-metadata-grid dd {
+  overflow-wrap: anywhere;
+  margin: 5px 0 0;
+  color: #3b3347;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.support-usage-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.support-usage-list > div {
+  display: grid;
+  gap: 4px;
+}
+
+.support-usage-list strong,
+.support-usage-list span {
+  color: #514960;
+  font-size: 10px;
+  text-transform: capitalize;
+}
+
+.support-usage-list small {
+  color: #777285;
+  font-size: 8px;
+}
+
+.support-event-list {
+  gap: 0;
+}
+
+.support-event-list li {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid #eeeaf2;
+  color: #6c6575;
+  font-size: 9px;
+}
+
+.support-event-list strong {
+  color: #49365e;
+  text-transform: capitalize;
+}
+
+@media (max-width: 700px) {
+  .support-organization-search {
+    grid-template-columns: 1fr;
+  }
+
+  .support-metadata-grid,
+  .support-usage-list {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .support-request-list > li {
+    display: grid;
+  }
+
+  .support-request-actions {
+    justify-content: flex-start;
+  }
+}

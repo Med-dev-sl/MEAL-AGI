@@ -48,7 +48,6 @@ function PlatformUserManagement() {
   const [status, setStatus] = useState('')
   const [roleKey, setRoleKey] = useState('')
   const [invitationStatus, setInvitationStatus] = useState('')
-  const [mfaState, setMfaState] = useState('')
   const [lastSignInFrom, setLastSignInFrom] = useState('')
   const [lastSignInTo, setLastSignInTo] = useState('')
   const [sort, setSort] = useState('created')
@@ -79,7 +78,6 @@ function PlatformUserManagement() {
         status,
         role: roleKey,
         invitationStatus,
-        mfaState,
         lastSignInFrom,
         lastSignInTo,
         sort,
@@ -91,7 +89,6 @@ function PlatformUserManagement() {
       invitationStatus,
       lastSignInFrom,
       lastSignInTo,
-      mfaState,
       order,
       page,
       pageSize,
@@ -344,7 +341,7 @@ function PlatformUserManagement() {
         </div>
         <button
           className="pum-primary-button"
-          disabled={!configuration?.emailConfigured || !configuration?.acceptanceEnabled}
+          disabled={!configuration?.emailConfigured}
           onClick={() => {
             setInviteOpen((value) => !value)
             setError('')
@@ -361,20 +358,14 @@ function PlatformUserManagement() {
           <span className={configuration.emailConfigured ? 'is-ready' : 'is-missing'}>
             Resend {configuration.emailConfigured ? 'connected' : 'not configured'}
           </span>
-          <span className={configuration.identityProviderSettingsPresent ? 'is-ready' : 'is-missing'}>
-            OIDC settings {configuration.identityProviderSettingsPresent ? 'present' : 'missing'}
-          </span>
-          <strong>
-            Privileged access requires a fresh provider MFA claim (
-            {configuration.mfaAmrValues.join(', ') || 'configured ACR'}).
-          </strong>
+          <strong>All platform accounts use one-time email verification codes.</strong>
         </div>
       )}
-      {(!configuration?.emailConfigured || !configuration?.acceptanceEnabled) && (
+      {!configuration?.emailConfigured && (
         <p className="pum-info" role="note">
-          Invitations need both Resend and OIDC configured. Set <code>RESEND_API_KEY</code>,
-          verified <code>RESEND_FROM_EMAIL</code>, and OIDC settings in the server
-          environment, then restart the API.
+          Invitations and sign-in codes need Resend. Set <code>RESEND_API_KEY</code> and
+          verified <code>RESEND_FROM_EMAIL</code> in the server environment, then restart
+          the API.
         </p>
       )}
       {error && <p className="pum-error" role="alert">{error}</p>}
@@ -453,9 +444,8 @@ function PlatformUserManagement() {
               <strong>{selectedRole.name}</strong>
               <span>{selectedRole.description}</span>
               <p>
-                {selectedRole.mfaRequired
-                  ? 'MFA will be required by policy. Enrollment cannot be enforced until OIDC is integrated.'
-                  : 'This role does not currently have a privileged capability requiring mandatory MFA.'}
+                This role signs in with a one-time email code. No second authentication
+                factor is enforced.
               </p>
               <ul>
                 {selectedRole.permissions.map((permission) => (
@@ -484,7 +474,7 @@ function PlatformUserManagement() {
       <div className="pum-filter-bar">
         <label className="pum-search">
           <AdminIcon name="search" size={15} />
-          <span className="pum-visually-hidden">Search by name, email, user ID, or identity subject</span>
+          <span className="pum-visually-hidden">Search by name, email, or user ID</span>
           <input
             onChange={(event) => updateFilter(setQuery, event.target.value)}
             placeholder="Search platform staff"
@@ -518,16 +508,6 @@ function PlatformUserManagement() {
             {Object.entries(invitationStatusLabels).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
-          </select>
-        </label>
-        <label>
-          <span>MFA</span>
-          <select onChange={(event) => updateFilter(setMfaState, event.target.value)} value={mfaState}>
-            <option value="">All MFA states</option>
-            <option value="required">Required</option>
-            <option value="enrolled">Enrolled</option>
-            <option value="incomplete">Incomplete</option>
-            <option value="not_available">Not available</option>
           </select>
         </label>
         <label>
@@ -578,7 +558,6 @@ function PlatformUserManagement() {
                 <th><button onClick={() => toggleSort('name')} type="button">Name / email</button></th>
                 <th><button onClick={() => toggleSort('role')} type="button">Platform roles</button></th>
                 <th><button onClick={() => toggleSort('status')} type="button">Status</button></th>
-                <th>MFA</th>
                 <th>Invitation</th>
                 <th>Invited</th>
                 <th><button onClick={() => toggleSort('last_sign_in')} type="button">Last sign-in</button></th>
@@ -586,9 +565,9 @@ function PlatformUserManagement() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td className="pum-empty" colSpan="7">Loading platform staff…</td></tr>
+                <tr><td className="pum-empty" colSpan="6">Loading platform staff…</td></tr>
               ) : users.length === 0 ? (
-                <tr><td className="pum-empty" colSpan="7">No platform accounts match these filters.</td></tr>
+                <tr><td className="pum-empty" colSpan="6">No platform accounts match these filters.</td></tr>
               ) : users.map((item) => (
                 <tr className={selectedId === item.id ? 'is-selected' : ''} key={item.id}>
                   <td>
@@ -603,7 +582,6 @@ function PlatformUserManagement() {
                     </div>
                   </td>
                   <td><span className={`pum-status is-${item.status}`}>{userStatusLabels[item.status]}</span></td>
-                  <td>{item.mfaState === 'required' ? 'Required' : item.mfaState === 'enrolled' ? 'Enrolled' : item.mfaState === 'incomplete' ? 'Incomplete' : 'Unavailable'}</td>
                   <td>{invitationStatusLabels[item.invitationStatus] ?? '—'}</td>
                   <td>{formatDate(item.invitedAt)}</td>
                   <td>{formatDate(item.lastSignInAt)}</td>
@@ -658,11 +636,9 @@ function PlatformUserManagement() {
           </header>
           <dl className="pum-profile-grid">
             <div><dt>Account status</dt><dd>{userStatusLabels[visibleProfile.user.status]}</dd></div>
-            <div><dt>MFA state</dt><dd>{visibleProfile.user.mfaState}</dd></div>
-            <div><dt>Identity-provider subject</dt><dd>{visibleProfile.user.identitySubject ?? 'Not linked'}</dd></div>
+            <div><dt>Sign-in method</dt><dd>Email verification code</dd></div>
             <div><dt>Created</dt><dd>{formatDate(visibleProfile.user.createdAt)}</dd></div>
             <div><dt>Last sign-in</dt><dd>{formatDate(visibleProfile.user.lastSignInAt)}</dd></div>
-            <div><dt>OIDC settings</dt><dd>{visibleProfile.identityProviderSettingsPresent ? 'Present; sign-in integration still pending' : 'Missing'}</dd></div>
           </dl>
           <div className="pum-profile-section">
             <h3>Assigned roles and capabilities</h3>
@@ -684,8 +660,7 @@ function PlatformUserManagement() {
                 className="pum-secondary-button"
                 disabled={
                   saving ||
-                  !configuration?.emailConfigured ||
-                  !configuration?.acceptanceEnabled
+                  !configuration?.emailConfigured
                 }
                 onClick={resendInvitation}
                 type="button"

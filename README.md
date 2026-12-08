@@ -2,11 +2,13 @@
 
 ## Local development
 
-Requirements: Node.js and Docker with the Compose plugin.
+Requirements: Node.js, Docker with the Compose plugin, and a Resend account with
+a verified sender identity.
 
 1. Copy `.env.example` to `.env`.
 2. Set `SESSION_SECRET` in `.env` to a random value of at least 32 bytes (for
-   example, generate one with `openssl rand -hex 32`).
+   example, generate one with `openssl rand -hex 32`). Set `RESEND_API_KEY` and
+   `RESEND_FROM_EMAIL` to a Resend API key and verified sender.
 3. Start the local PostgreSQL database:
 
    ```sh
@@ -19,9 +21,8 @@ Requirements: Node.js and Docker with the Compose plugin.
    npm run admin:create-superadmin
    ```
 
-   Enter the account email and a password of at least 12 characters when
-   prompted. Password input is masked; only a bcrypt hash is stored. The
-   bootstrap command will not overwrite an existing account.
+   Enter the superadmin email when prompted. The bootstrap command will not
+   overwrite an existing account.
 
 5. In one terminal, start the API:
 
@@ -45,6 +46,11 @@ cookies, CSRF tokens, login rate limiting, Helmet security headers, and
 parameterized database queries. Cookies are marked `Secure` when
 `NODE_ENV=production`. Public account creation is disabled; provision accounts
 through a trusted administrative process.
+
+All sign-ins use a single-use six-digit email code sent through Resend. Codes
+expire after 10 minutes, are stored as keyed hashes, and have a limited number
+of verification attempts. Email is the only authentication factor; the
+application does not enforce MFA.
 
 ## Superadmin organization management
 
@@ -104,6 +110,25 @@ the organization-owner view, MFA, approved usage-adjustment workflow, and
 automated scheduled-plan activation remain future work. No payment pricing,
 currency, or gateway assumptions are included.
 
+## Platform support access
+
+The **Support access** module is a Phase 1, metadata-only support workflow for
+superadmins and staff with `platform.support_access.request`. Every request
+records a support ticket reference, organization, issue category, purpose,
+requester identity, read-only metadata scope, and an automatic 30-minute
+expiry. A requester can view their organization account status, plan, and
+usage aggregates during that window, then close the request early. Searches,
+metadata views, denied access, request creation, and closure are stored in a
+separate append-only support access event log. Platform auditors with
+`platform.audit.read` can read that log through the platform support API.
+
+This phase does not access organization contacts, branding/logo data, forms,
+submissions, beneficiary information, restricted feedback, files, or other
+tenant content. NGO approval, grant/revocation workflows, active-session
+banners, and resource-scoped content access are deferred until NGO identity,
+membership, and dashboard services exist. The support workflow is not
+impersonation and does not change the operator's tenant identity.
+
 ## Platform staff directory and invitations
 
 The **Platform user management** module is a separate internal staff directory;
@@ -111,9 +136,9 @@ it does not read or manage NGO workspace memberships. Superadmins can search,
 filter, sort, inspect role capabilities and audit history, and invite staff
 using the predefined assignable roles. Superadmin role invitations are blocked
 until an independent second-person approval workflow exists. Invitations have
-expiring random tokens, and only the token hash is stored. The token cannot be
-read or consumed until a user completes the OIDC acceptance flow. Resending
-creates a replacement invitation and invalidates the prior one.
+expiring random tokens, and only the token hash is stored. Invitees verify their
+email with a one-time code to activate their account. Resending creates a
+replacement invitation and invalidates the prior one.
 Invitation creation, delivery, resend, expiry, and cancellation events are
 recorded in an append-only audit table.
 
@@ -124,48 +149,19 @@ API. Never commit the `.env` file or put the Resend key in frontend code. The
 directory reports whether Resend is configured and delivery errors are shown
 to the operator.
 
-OIDC acceptance and MFA enforcement use the OpenID Connect Authorization Code
-flow with PKCE, state, nonce, issuer/signature validation, and verified-email matching.
-Invitation tokens are exchanged only by the server; only their hash is held in
-the server-side session while sign-in is in progress. A token is consumed once
-after the matching OIDC identity is verified. Existing superadmin accounts are
-provisioned as active `platform_superadmin` identities by the OIDC migration
-and must bind to the same verified work email on first OIDC sign-in. When OIDC
-is configured, local password sign-in is disabled for platform access.
-
-Configure the OIDC application as a confidential web client with the
-Authorization Code flow and PKCE (`S256`). Register
-`APP_BASE_URL/api/platform-auth/callback` as the exact redirect URI; if
-`OIDC_REDIRECT_URI` is set, it must use the same origin as `APP_BASE_URL`.
-The provider must return verified `email` and stable `sub` claims. Configure
-the provider to require MFA for privileged platform users and emit a fresh
-MFA indication in `amr` or `acr`. By default, privileged roles require
-`amr` to include `mfa`; set `OIDC_MFA_AMR_VALUES` to the provider's MFA
-method identifiers, or configure `OIDC_MFA_ACR_VALUES` with the provider's
-assurance-level values. If neither claim matches, sign-in fails closed.
-`OIDC_MAX_AUTH_AGE_SECONDS` defaults to 300 and accepts 60–900 seconds; sign-in
-requests a recent authentication and rejects a missing or stale `auth_time`.
-
-Set `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` in `.env`.
-The optional redirect URI defaults to
-`APP_BASE_URL/api/platform-auth/callback`. Restart the API after configuring
-OIDC. `GET /api/platform-auth/config` reports non-secret setup status.
 Platform sessions are server-side, checked against current account status and
-role assignments on each request, and expire after 30 minutes. Platform
-superadmin API requests also require a recent OIDC MFA verification. The
+role assignments on each request, and expire after 30 minutes. The
 `/platform/console` page shows a staff member's assigned capabilities without
-exposing NGO workspace content. OIDC provider MFA policy and claim mapping must
-be completed by the identity-provider administrator before enabling staff
-invitations.
+exposing NGO workspace content. Email verification is the only sign-in factor,
+including for privileged roles.
 
 Account role changes, suspension, reactivation, deactivation, session
 revocation, and second-person approval are still outside this first
 directory/invitation release. Superadmin role invitations remain unavailable
 unless separately approved through the planned governance workflow.
 
-The OIDC callback and acceptance endpoints are under `/api/platform-auth`;
-staff sign-in is at `/platform/login`, and invited staff start from
-`/platform/invitations/accept`.
+Email-code sign-in is at `/login` (also available from `/platform/login`), and
+invited staff start from `/platform/invitations/accept`.
 
 Protected endpoints include `GET /api/v1/platform/users`,
 `GET /api/v1/platform/users/:id`, `GET /api/v1/platform/users/:id/audit`,

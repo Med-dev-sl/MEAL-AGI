@@ -38,6 +38,15 @@
   box-shadow: 0 20px 70px rgba(48, 32, 68, 0.08);
 }
 
+.platform-access-page:has(.support-access) {
+  width: min(1120px, calc(100% - 40px));
+  align-items: start;
+}
+
+.platform-access-page:has(.support-access) > section {
+  padding: clamp(20px, 3vw, 36px);
+}
+
 .platform-access-page h1 {
   margin: 8px 0 16px;
   color: #292336;

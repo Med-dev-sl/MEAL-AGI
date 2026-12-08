@@ -31,8 +31,9 @@ const adminModules = [
     label: 'Support access',
     icon: 'support',
     description:
-      'Provide controlled, auditable support access when an organization needs help.',
+      'Open time-limited, audited support requests for organization account metadata only.',
     title: 'Support access',
+    available: true,
   },
   {
     id: 'security',
@@ -40,7 +41,8 @@ const adminModules = [
     icon: 'audit',
     title: 'Security and audit',
     description:
-      'Review security events, access changes, and important platform activity.',
+      'Search security events, platform audit activity, and support-access records.',
+    available: true,
   },
   {
     id: 'health',

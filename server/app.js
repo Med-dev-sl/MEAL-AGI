@@ -12,6 +12,8 @@ import platformOrganizationsRouter from './routes/platform-organizations.js'
 import platformPlansRouter from './routes/platform-plans.js'
 import platformUsersRouter, { platformRolesRouter } from './routes/platform-users.js'
 import platformAuthRouter from './routes/platform-auth.js'
+import platformSupportRouter from './routes/platform-support.js'
+import platformSecurityRouter from './routes/platform-security.js'
 
 const PgStore = connectPgSimple(session)
 
@@ -53,6 +55,8 @@ export function createApp() {
   app.use('/api/v1/platform/organizations', platformOrganizationsRouter)
   app.use('/api/v1/platform/users', platformUsersRouter)
   app.use('/api/v1/platform/roles', platformRolesRouter)
+  app.use('/api/v1/platform/support', platformSupportRouter)
+  app.use('/api/v1/platform', platformSecurityRouter)
   app.use('/api/v1/platform', platformPlansRouter)
   app.use('/api', healthRouter)
   app.use((error, _request, response, next) => {

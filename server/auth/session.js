@@ -1,14 +1,11 @@
 import { pool } from '../db/pool.js'
-import { platformOidcConfigured } from '../config.js'
 
 export async function getSessionUser(request) {
   if (request.session.platformUserId) {
-    if (!platformOidcConfigured) return null
     const { rows } = await pool.query(
       `SELECT pu.id::TEXT AS "platformUserId",
           pu.legacy_user_id AS id, pu.work_email AS email,
           pu.display_name AS "displayName", pu.status,
-          pu.mfa_state AS "mfaState", pu.mfa_verified_at AS "mfaVerifiedAt",
           COALESCE(BOOL_OR(r.role_key = 'platform_superadmin'), FALSE) AS "isSuperadmin",
           COALESCE(
             array_agg(DISTINCT r.role_key) FILTER (WHERE r.role_key IS NOT NULL),
@@ -34,12 +31,10 @@ export async function getSessionUser(request) {
     return {
       ...user,
       role: user.isSuperadmin ? 'superadmin' : 'platform_staff',
-      authType: 'oidc',
-      mfaVerifiedAt: request.session.mfaVerifiedAt ?? null,
     }
   }
 
-  if (platformOidcConfigured || !request.session.userId) return null
+  if (!request.session.userId) return null
 
   const { rows } = await pool.query(
     'SELECT id, email, role FROM users WHERE id = $1',
@@ -51,29 +46,7 @@ export async function getSessionUser(request) {
 export async function requireSuperadmin(request, response, next) {
   try {
     const user = await getSessionUser(request)
-
-    const mfaIsCurrent =
-      user?.authType === 'oidc' &&
-      user.mfaVerifiedAt &&
-      Date.now() - new Date(user.mfaVerifiedAt).getTime() <=
-        30 * 60 * 1000
-    const authenticatedWithRequiredMfa =
-      user?.authType !== 'oidc' ||
-      !user.permissions.some((permission) =>
-        [
-          'platform.organizations.manage',
-          'platform.plans.manage',
-          'platform.users.invite',
-          'platform.users.suspend',
-          'platform.roles.assign',
-          'platform.roles.manage',
-          'platform.support_access.request',
-          'platform.audit.read',
-        ].includes(permission),
-      ) ||
-      mfaIsCurrent
-
-    if (!user || user.role !== 'superadmin' || !authenticatedWithRequiredMfa) {
+    if (!user || user.role !== 'superadmin') {
       response.status(403).json({ error: 'Superadmin access required.' })
       return
     }
@@ -82,5 +55,30 @@ export async function requireSuperadmin(request, response, next) {
     next()
   } catch (error) {
     next(error)
+  }
+}
+
+export function requirePlatformPermission(permission) {
+  return requireAnyPlatformPermission([permission])
+}
+
+export function requireAnyPlatformPermission(permissions) {
+  return async (request, response, next) => {
+    try {
+      const user = await getSessionUser(request)
+      if (
+        !user ||
+        (user.role !== 'superadmin' &&
+          !permissions.some((permission) => user.permissions?.includes(permission)))
+      ) {
+        response.status(403).json({ error: 'Platform permission required.' })
+        return
+      }
+
+      request.user = user
+      next()
+    } catch (error) {
+      next(error)
+    }
   }
 }

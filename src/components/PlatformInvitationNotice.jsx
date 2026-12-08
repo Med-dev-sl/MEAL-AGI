@@ -4,7 +4,9 @@ import SiteHeader from './SiteHeader.jsx'
 
 function PlatformInvitationNotice() {
   const [message, setMessage] = useState('')
+  const [notice, setNotice] = useState('')
   const [starting, setStarting] = useState(false)
+  const [codeSent, setCodeSent] = useState(false)
   const [invitation] = useState(() => {
     const fragment = new URLSearchParams(window.location.hash.slice(1))
     const invitationId = fragment.get('invitation')
@@ -18,6 +20,7 @@ function PlatformInvitationNotice() {
     startingRef.current = true
     setStarting(true)
     setMessage('')
+    setNotice('')
     try {
       const csrfResponse = await fetch('/api/auth/csrf', {
         credentials: 'same-origin',
@@ -36,7 +39,8 @@ function PlatformInvitationNotice() {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Could not start invitation acceptance.')
-      window.location.assign(result.signInUrl)
+      setCodeSent(true)
+      setNotice(result.message)
     } catch (error) {
       setMessage(error.message || 'Could not start invitation acceptance.')
     } finally {
@@ -44,6 +48,38 @@ function PlatformInvitationNotice() {
       setStarting(false)
     }
   }, [])
+
+  async function verifyCode(event) {
+    event.preventDefault()
+    setStarting(true)
+    setMessage('')
+    setNotice('')
+    try {
+      const csrfResponse = await fetch('/api/auth/csrf', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+      const csrfResult = await csrfResponse.json()
+      if (!csrfResponse.ok) throw new Error(csrfResult.error ?? 'Could not verify this invitation.')
+      const formData = new FormData(event.currentTarget)
+      const response = await fetch('/api/platform-auth/invitations/verify', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrfResult.csrfToken,
+        },
+        body: JSON.stringify({ code: formData.get('code') }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error ?? 'Could not verify the email code.')
+      window.location.assign(result.redirectTo)
+    } catch (error) {
+      setMessage(error.message || 'Could not verify the email code.')
+    } finally {
+      setStarting(false)
+    }
+  }
 
   useEffect(() => {
     window.history.replaceState(null, '', window.location.pathname)
@@ -59,27 +95,44 @@ function PlatformInvitationNotice() {
             {invitation ? 'Accept your platform invitation' : 'Platform access'}
           </h1>
           <p>
-            Sign in with your organization identity provider to verify your work
-            email. Privileged roles require the identity provider to report a
-            recent MFA authentication.
+            Verify the invited email address with a one-time code sent through
+            Resend. The code expires after 10 minutes and can only be used once.
           </p>
           <p>
-            No platform password is created or stored. The invitation is single
+            No password or identity provider is used. The invitation is single
             use and expires according to the invitation email.
           </p>
           {message && <p className="pum-error" role="alert">{message}</p>}
-          {invitation ? (
+          {notice && <p className="pum-notice" role="status">{notice}</p>}
+          {invitation && !codeSent ? (
             <button
               className="pum-primary-button"
               disabled={starting}
               onClick={() => startAcceptance(invitation)}
               type="button"
             >
-              {starting ? 'Checking invitation…' : 'Continue with organization sign-in'}
+              {starting ? 'Sending verification code…' : 'Send verification code'}
             </button>
+          ) : invitation ? (
+            <form className="pum-invite-form" onSubmit={verifyCode}>
+              <label>
+                Six-digit verification code
+                <input
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  maxLength={6}
+                  name="code"
+                  pattern="[0-9]{6}"
+                  required
+                />
+              </label>
+              <button className="pum-primary-button" disabled={starting} type="submit">
+                {starting ? 'Verifying…' : 'Verify code and accept invitation'}
+              </button>
+            </form>
           ) : (
-            <a className="pum-primary-button" href="/api/platform-auth/login">
-              Continue with organization sign-in
+            <a className="pum-primary-button" href="/platform/login">
+              Sign in with email code
             </a>
           )}
           <a href="/">Return to MEAL AGI</a>

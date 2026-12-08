@@ -3,13 +3,7 @@ import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { requireCsrf } from '../auth/csrf.js'
 import { requireSuperadmin } from '../auth/session.js'
-import {
-  appBaseUrl,
-  oidcMfaAcrValues,
-  oidcMfaAmrValues,
-  oidcMaxAuthAgeSeconds,
-  platformOidcConfigured,
-} from '../config.js'
+import { appBaseUrl } from '../config.js'
 import { resendConfigured, sendPlatformInvitation } from '../email/resend.js'
 import { pool } from '../db/pool.js'
 
@@ -161,21 +155,10 @@ function sendJson(response, status, body) {
 async function loadAssignableRole(roleKey) {
   const { rows } = await pool.query(
     `SELECT r.role_key AS "roleKey", r.name, r.description,
-        r.privilege_level AS "privilegeLevel",
-        COALESCE(BOOL_OR(p.permission_key IN (
-          'platform.organizations.manage',
-          'platform.plans.manage',
-          'platform.users.suspend',
-          'platform.roles.assign',
-          'platform.roles.manage',
-          'platform.support_access.request',
-          'platform.audit.read'
-        )), FALSE) AS "mfaRequired"
+        r.privilege_level AS "privilegeLevel"
      FROM platform_roles r
-     LEFT JOIN platform_role_permissions rp ON rp.role_key = r.role_key
-     LEFT JOIN platform_permissions p ON p.permission_key = rp.permission_key
      WHERE r.role_key = $1 AND r.status = 'active' AND r.assignable = TRUE
-     GROUP BY r.role_key`,
+     `,
     [roleKey],
   )
   return rows[0] ?? null
@@ -234,11 +217,8 @@ async function dispatchInvitation({ invitation, token, email, displayName, roleN
 router.get('/configuration', requireSuperadmin, (_request, response) => {
   sendJson(response, 200, {
     emailConfigured: resendConfigured,
-    identityProviderSettingsPresent: platformOidcConfigured,
-    acceptanceEnabled: platformOidcConfigured,
-    mfaAmrValues: oidcMfaAmrValues,
-    mfaAcrValuesConfigured: oidcMfaAcrValues.length > 0,
-    maxAuthenticationAgeSeconds: oidcMaxAuthAgeSeconds,
+    acceptanceEnabled: resendConfigured,
+    authenticationMethod: 'email_code',
     invitationExpiryHours: { minimum: 24, maximum: 168, default: 72 },
     appBaseUrl,
   })
@@ -249,15 +229,6 @@ async function sendRoleCatalog(_request, response, next) {
     const { rows } = await pool.query(
       `SELECT r.role_key AS "roleKey", r.name, r.description,
         r.privilege_level AS "privilegeLevel", r.assignable, r.status,
-        COALESCE(BOOL_OR(p.permission_key IN (
-          'platform.organizations.manage',
-          'platform.plans.manage',
-          'platform.users.suspend',
-          'platform.roles.assign',
-          'platform.roles.manage',
-          'platform.support_access.request',
-          'platform.audit.read'
-        )), FALSE) AS "mfaRequired",
         COALESCE(
           json_agg(
             json_build_object(
@@ -291,8 +262,6 @@ router.get('/', requireSuperadmin, async (request, response) => {
     typeof request.query.invitationStatus === 'string'
       ? request.query.invitationStatus
       : ''
-  const mfaState =
-    typeof request.query.mfaState === 'string' ? request.query.mfaState : ''
   const lastSignInFrom =
     typeof request.query.lastSignInFrom === 'string' ? request.query.lastSignInFrom : ''
   const lastSignInTo =
@@ -306,7 +275,6 @@ router.get('/', requireSuperadmin, async (request, response) => {
     query.length > 120 ||
     (status && !statuses.has(status)) ||
     (invitationStatus && !invitationStatuses.has(invitationStatus)) ||
-    (mfaState && !['required', 'enrolled', 'incomplete', 'not_available'].includes(mfaState)) ||
     !validDate(lastSignInFrom) ||
     !validDate(lastSignInTo) ||
     (lastSignInFrom && lastSignInTo && lastSignInFrom > lastSignInTo) ||
@@ -321,24 +289,21 @@ router.get('/', requireSuperadmin, async (request, response) => {
     status,
     role,
     invitationStatus,
-    mfaState,
     lastSignInFrom || null,
     lastSignInTo || null,
   ]
   const where = `
     WHERE ($1 = '' OR pu.display_name ILIKE '%' || $1 || '%'
       OR pu.work_email ILIKE '%' || $1 || '%'
-      OR pu.id::TEXT ILIKE '%' || $1 || '%'
-      OR COALESCE(pu.identity_subject, '') ILIKE '%' || $1 || '%')
+      OR pu.id::TEXT ILIKE '%' || $1 || '%')
       AND ($2 = '' OR pu.status = $2)
       AND ($3 = '' OR EXISTS (
         SELECT 1 FROM platform_user_roles filter_role
         WHERE filter_role.user_id = pu.id AND filter_role.role_key = $3
       ))
       AND ($4 = '' OR COALESCE(invitation.status, 'not_invited') = $4)
-      AND ($5 = '' OR pu.mfa_state = $5)
-      AND ($6::DATE IS NULL OR pu.last_sign_in_at >= $6::DATE)
-      AND ($7::DATE IS NULL OR pu.last_sign_in_at < ($7::DATE + INTERVAL '1 day'))`
+      AND ($5::DATE IS NULL OR pu.last_sign_in_at >= $5::DATE)
+      AND ($6::DATE IS NULL OR pu.last_sign_in_at < ($6::DATE + INTERVAL '1 day'))`
   const joins = `
     LEFT JOIN LATERAL (
       SELECT CASE
@@ -353,8 +318,7 @@ router.get('/', requireSuperadmin, async (request, response) => {
     ) invitation ON TRUE`
   const aggregate = `
     SELECT pu.id, pu.display_name AS "displayName",
-      pu.work_email AS "workEmail", pu.identity_subject AS "identitySubject",
-      pu.status, pu.mfa_state AS "mfaState",
+      pu.work_email AS "workEmail", pu.status,
       pu.invited_at AS "invitedAt", pu.created_at AS "createdAt",
       pu.last_sign_in_at AS "lastSignInAt",
       invitation.status AS "invitationStatus",
@@ -391,7 +355,7 @@ router.get('/', requireSuperadmin, async (request, response) => {
     pool.query(
       `SELECT filtered.* FROM (${aggregate}) filtered
        ORDER BY ${sortColumn} ${direction} NULLS LAST, id
-       LIMIT $8 OFFSET $9`,
+       LIMIT $7 OFFSET $8`,
       [...values, pageSize, (page - 1) * pageSize],
     ),
   ])
@@ -412,9 +376,9 @@ router.post(
   invitationRateLimit,
   requireCsrf,
   async (request, response, next) => {
-    if (!resendConfigured || !platformOidcConfigured) {
+    if (!resendConfigured) {
       response.status(503).json({
-        error: 'Invitation delivery and acceptance require Resend and OIDC. Configure both in the server environment and restart the API.',
+        error: 'Invitation delivery requires Resend. Configure RESEND_API_KEY and RESEND_FROM_EMAIL in the server environment and restart the API.',
       })
       return
     }
@@ -471,22 +435,17 @@ router.post(
         userId = existing.rows[0].id
         await client.query(
           `UPDATE platform_users SET display_name = $2, status = 'invited',
-             mfa_state = $3, invited_at = NOW(), updated_at = NOW()
+             invited_at = NOW(), updated_at = NOW()
            WHERE id = $1`,
-          [userId, input.displayName, role.mfaRequired ? 'required' : 'not_available'],
+          [userId, input.displayName],
         )
       } else {
         userId = randomUUID()
         await client.query(
           `INSERT INTO platform_users
-            (id, work_email, display_name, status, mfa_state, invited_at)
-           VALUES ($1, $2, $3, 'invited', $4, NOW())`,
-          [
-            userId,
-            input.email,
-            input.displayName,
-            role.mfaRequired ? 'required' : 'not_available',
-          ],
+            (id, work_email, display_name, status, invited_at)
+           VALUES ($1, $2, $3, 'invited', NOW())`,
+          [userId, input.email, input.displayName],
         )
       }
       await client.query(
@@ -564,10 +523,10 @@ router.post(
             expiresAt: invitation.expiresAt,
           },
           acceptanceEnabled: true,
-          message: 'Invitation email sent. The recipient must sign in with OIDC and satisfy the assigned role’s MFA policy.',
+          message: 'Invitation email sent. The recipient must verify their email with a one-time code to activate the account.',
         }
       : {
-          error: delivery.error,
+          error: `Account was created, but the invitation email failed: ${delivery.error} You can retry from the account profile.`,
           invitationId: invitation.id,
           userId,
           status: 'delivery_failed',
@@ -611,8 +570,8 @@ router.get('/:userId', requireSuperadmin, async (request, response) => {
   }
   const [userResult, invitationResult, auditResult] = await Promise.all([
     pool.query(
-      `SELECT id, identity_subject AS "identitySubject", work_email AS "workEmail",
-          display_name AS "displayName", status, mfa_state AS "mfaState",
+      `SELECT id, work_email AS "workEmail",
+          display_name AS "displayName", status,
           invited_at AS "invitedAt", last_sign_in_at AS "lastSignInAt",
           created_at AS "createdAt", updated_at AS "updatedAt"
        FROM platform_users WHERE id = $1`,
@@ -669,8 +628,7 @@ router.get('/:userId', requireSuperadmin, async (request, response) => {
     roles,
     invitations: invitationResult.rows,
     audit: auditResult.rows,
-    identityProviderSettingsPresent: platformOidcConfigured,
-    acceptanceEnabled: platformOidcConfigured,
+    acceptanceEnabled: resendConfigured,
   })
 })
 
@@ -680,9 +638,9 @@ router.post(
   invitationRateLimit,
   requireCsrf,
   async (request, response, next) => {
-    if (!resendConfigured || !platformOidcConfigured) {
+    if (!resendConfigured) {
       response.status(503).json({
-        error: 'Invitation delivery and acceptance require Resend and OIDC. Configure both in the server environment and restart the API.',
+        error: 'Invitation delivery requires Resend. Configure RESEND_API_KEY and RESEND_FROM_EMAIL in the server environment and restart the API.',
       })
       return
     }

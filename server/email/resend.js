@@ -1,6 +1,11 @@
 import { appBaseUrl, resendApiKey, resendFromEmail } from '../config.js'
 
-export const resendConfigured = Boolean(resendApiKey && resendFromEmail)
+export const resendConfigured = Boolean(
+  resendApiKey?.trim() &&
+    !/your_resend_api_key|replace-with/i.test(resendApiKey) &&
+    resendFromEmail?.trim() &&
+    !/@example\.com(?:>|$)/i.test(resendFromEmail.trim()),
+)
 
 const senderPattern =
   /^(?:[^<>]+<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/

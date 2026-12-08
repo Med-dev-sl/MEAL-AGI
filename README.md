@@ -9,6 +9,34 @@ a verified sender identity.
 2. Set `SESSION_SECRET` in `.env` to a random value of at least 32 bytes (for
    example, generate one with `openssl rand -hex 32`). Set `RESEND_API_KEY` and
    `RESEND_FROM_EMAIL` to a Resend API key and verified sender.
+
+## Run the full stack with Docker Compose
+
+Start PostgreSQL, the API, and the Vite frontend together:
+
+```sh
+docker compose up --build -d
+```
+
+The API applies database migrations during startup. Open
+<http://localhost:5174> for the frontend; the API health check is available at
+<http://localhost:3002/api/health>. These host ports avoid conflicts with the
+standard local Vite and API ports. Only the API container receives `.env`
+values, and the API connects to the Compose database service.
+
+Check service status and logs with:
+
+```sh
+docker compose ps
+docker compose logs -f frontend api db
+```
+
+Stop the services with `docker compose down`. The `postgres_data` volume is
+preserved. Rebuild the containers after changing source code with
+`docker compose up --build -d`.
+
+The following non-container workflow is also available for local development:
+
 3. Start the local PostgreSQL database:
 
    ```sh

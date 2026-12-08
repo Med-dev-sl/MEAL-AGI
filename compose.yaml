@@ -15,5 +15,46 @@ services:
       timeout: 5s
       retries: 5
 
+  api:
+    build:
+      context: .
+      target: backend
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      DATABASE_URL: postgresql://meal_agi:meal_agi_dev@db:5432/meal_agi
+      APP_BASE_URL: http://localhost:5174
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:3002:3001'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/api/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  frontend:
+    build:
+      context: .
+      target: frontend
+    environment:
+      API_PROXY_TARGET: http://api:3001
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:5174:5173'
+
 volumes:
   postgres_data:

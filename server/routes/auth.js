@@ -81,7 +81,10 @@ router.get('/csrf', issueCsrfToken)
 
 router.post('/login', loginLimiter, requireCsrf, async (request, response) => {
   if (!resendConfigured) {
-    response.status(503).json({ error: 'Email sign-in is not configured. Contact the platform administrator.' })
+    response.status(503).json({
+      error:
+        'Email sign-in is unavailable. Configure RESEND_API_KEY and RESEND_FROM_EMAIL in the server environment, then restart the API.',
+    })
     return
   }
 

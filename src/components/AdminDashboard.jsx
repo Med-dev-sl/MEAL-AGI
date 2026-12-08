@@ -4,6 +4,8 @@ import AdminModulePlaceholder from './AdminModulePlaceholder.jsx'
 import AdminSidebar from './AdminSidebar.jsx'
 import adminModules from './adminModules.js'
 import OrganizationManagement from './OrganizationManagement.jsx'
+import PlansUsage from './PlansUsage.jsx'
+import PlatformUserManagement from './PlatformUserManagement.jsx'
 import './AdminDashboard.css'
 
 function AdminDashboard() {
@@ -39,7 +41,9 @@ function AdminDashboard() {
 
         const { user: currentUser } = await userResponse.json()
         if (currentUser.role !== 'superadmin') {
-          window.location.assign('/')
+          window.location.assign(
+            currentUser.role === 'platform_staff' ? '/platform/console' : '/',
+          )
           return
         }
 
@@ -176,6 +180,10 @@ function AdminDashboard() {
         <main className="admin-content">
           {activeSection === 'organizations' ? (
             <OrganizationManagement />
+          ) : activeSection === 'plans' ? (
+            <PlansUsage />
+          ) : activeSection === 'users' ? (
+            <PlatformUserManagement />
           ) : activeSection !== 'overview' && activeModule ? (
             <AdminModulePlaceholder
               module={activeModule}
@@ -283,7 +291,7 @@ function AdminDashboard() {
                       onClick={() => navigateToSection(module.id)}
                       type="button"
                     >
-                      Open organization management
+                      Open {module.label.toLowerCase()}
                       <AdminIcon name="arrow" size={14} />
                     </button>
                   ) : (

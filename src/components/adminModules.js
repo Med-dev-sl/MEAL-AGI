@@ -13,6 +13,7 @@ const adminModules = [
     label: 'Plans and usage',
     icon: 'plans',
     title: 'Plans and usage',
+    available: true,
     description:
       'Review subscription plans, platform usage, and organization entitlements.',
   },
@@ -21,6 +22,7 @@ const adminModules = [
     label: 'Platform user management',
     icon: 'users',
     title: 'Platform user management',
+    available: true,
     description:
       'Manage platform accounts, roles, invitations, and access status.',
   },

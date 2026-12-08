@@ -9,6 +9,9 @@ import adminRouter from './routes/admin.js'
 import authRouter from './routes/auth.js'
 import healthRouter from './routes/health.js'
 import platformOrganizationsRouter from './routes/platform-organizations.js'
+import platformPlansRouter from './routes/platform-plans.js'
+import platformUsersRouter, { platformRolesRouter } from './routes/platform-users.js'
+import platformAuthRouter from './routes/platform-auth.js'
 
 const PgStore = connectPgSimple(session)
 
@@ -37,7 +40,7 @@ export function createApp() {
       saveUninitialized: false,
       cookie: {
         httpOnly: true,
-        sameSite: 'strict',
+        sameSite: 'lax',
         secure: isProduction,
         maxAge: 8 * 60 * 60 * 1000,
         path: '/',
@@ -45,8 +48,12 @@ export function createApp() {
     }),
   )
   app.use('/api/auth', authRouter)
+  app.use('/api/platform-auth', platformAuthRouter)
   app.use('/api/admin', adminRouter)
   app.use('/api/v1/platform/organizations', platformOrganizationsRouter)
+  app.use('/api/v1/platform/users', platformUsersRouter)
+  app.use('/api/v1/platform/roles', platformRolesRouter)
+  app.use('/api/v1/platform', platformPlansRouter)
   app.use('/api', healthRouter)
   app.use((error, _request, response, next) => {
     console.error('Unhandled API error:', error)

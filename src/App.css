@@ -6,6 +6,113 @@
   margin-inline: auto;
 }
 
+.invitation-notice-page {
+  width: min(760px, calc(100% - 40px));
+  min-height: 55svh;
+  display: grid;
+  align-items: center;
+  margin: 20px auto 50px;
+}
+
+.invitation-notice-page section {
+  padding: clamp(24px, 5vw, 48px);
+  border: 1px solid #e9e4ee;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 20px 70px rgba(48, 32, 68, 0.08);
+}
+
+.platform-access-page {
+  width: min(660px, calc(100% - 40px));
+  min-height: 65svh;
+  display: grid;
+  align-items: center;
+  margin: 20px auto 50px;
+}
+
+.platform-access-page > section {
+  padding: clamp(24px, 5vw, 42px);
+  border: 1px solid #e9e4ee;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 20px 70px rgba(48, 32, 68, 0.08);
+}
+
+.platform-access-page h1 {
+  margin: 8px 0 16px;
+  color: #292336;
+  font-size: clamp(28px, 5vw, 40px);
+  letter-spacing: -1.5px;
+}
+
+.platform-access-page p,
+.platform-access-page li,
+.platform-console-details {
+  color: #777285;
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.platform-access-page .pum-primary-button,
+.platform-access-page .pum-secondary-button {
+  text-decoration: none;
+}
+
+.platform-access-back {
+  display: block;
+  margin-top: 20px;
+  color: #43266b;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.platform-console-details > div {
+  margin-block: 12px;
+}
+
+.platform-console-details dt {
+  color: #777285;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.platform-console-details dd {
+  margin: 4px 0;
+  color: #342d40;
+}
+
+.platform-access-page h2 {
+  margin-top: 24px;
+  color: #342d40;
+  font-size: 16px;
+}
+
+.platform-access-page button {
+  margin-top: 18px;
+}
+
+.invitation-notice-page h1 {
+  margin: 8px 0 16px;
+  color: #292336;
+  font-size: clamp(28px, 5vw, 42px);
+  letter-spacing: -1.5px;
+}
+
+.invitation-notice-page p:not(.admin-eyebrow) {
+  color: #777285;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.invitation-notice-page a {
+  display: inline-flex;
+  margin-top: 12px;
+  color: #43266b;
+  font-size: 13px;
+  font-weight: 650;
+}
+
 .site-header {
   min-height: 84px;
   display: flex;

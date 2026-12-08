@@ -1,10 +1,36 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Brand from './Brand.jsx'
 
 function AuthPage({ mode }) {
   const isSignup = mode === 'signup'
   const [notice, setNotice] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [oidcEnabled, setOidcEnabled] = useState(false)
+  const [oidcChecked, setOidcChecked] = useState(false)
+  const [oidcCheckFailed, setOidcCheckFailed] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    async function checkPlatformSignIn() {
+      try {
+        const response = await fetch('/api/platform-auth/config', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error('Sign-in configuration request failed.')
+        if (active && response.ok) setOidcEnabled(result.enabled)
+      } catch {
+        if (active) setOidcCheckFailed(true)
+      } finally {
+        if (active) setOidcChecked(true)
+      }
+    }
+    checkPlatformSignIn()
+    return () => {
+      active = false
+    }
+  }, [])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -106,6 +132,22 @@ function AuthPage({ mode }) {
               </p>
               <a className="auth-submit auth-submit-link" href="/login">
                 Go to sign in <span aria-hidden="true">→</span>
+              </a>
+            </div>
+          ) : !oidcChecked ? (
+            <p className="auth-status" role="status">Checking secure sign-in options…</p>
+          ) : oidcCheckFailed ? (
+            <p className="auth-status" role="alert">
+              Could not check secure sign-in configuration. Reload this page before continuing.
+            </p>
+          ) : oidcEnabled ? (
+            <div className="auth-invite-only">
+              <p>
+                Platform staff sign in through the configured organization identity
+                provider. Privileged roles require MFA.
+              </p>
+              <a className="auth-submit auth-submit-link" href="/api/platform-auth/login">
+                Continue with organization sign-in <span aria-hidden="true">→</span>
               </a>
             </div>
           ) : (

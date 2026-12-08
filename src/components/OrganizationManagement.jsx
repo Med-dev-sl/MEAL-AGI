@@ -87,7 +87,7 @@ function OrganizationManagement() {
   }, [listQuery, reloadList])
 
   useEffect(() => {
-    if (!selectedId || !['profile', 'edit'].includes(view)) return undefined
+    if (!selectedId || view !== 'profile') return undefined
 
     let active = true
     const controller = new AbortController()

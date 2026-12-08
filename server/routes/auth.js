@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs'
 import { requireCsrf, issueCsrfToken } from '../auth/csrf.js'
 import { getSessionUser } from '../auth/session.js'
 import { pool } from '../db/pool.js'
-import { isProduction } from '../config.js'
+import { isProduction, platformOidcConfigured } from '../config.js'
 
 const router = Router()
 const dummyPasswordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12)
@@ -22,6 +22,13 @@ const loginLimiter = rateLimit({
 router.get('/csrf', issueCsrfToken)
 
 router.post('/login', loginLimiter, requireCsrf, async (request, response) => {
+  if (platformOidcConfigured) {
+    response.status(403).json({
+      error: 'Platform sign-in uses your organization identity provider. Continue with platform SSO.',
+    })
+    return
+  }
+
   const { email, password } = request.body ?? {}
   const normalizedEmail =
     typeof email === 'string' ? email.trim().toLowerCase() : ''
@@ -94,7 +101,7 @@ router.post('/logout', requireCsrf, async (request, response, next) => {
 
     response.clearCookie('meal.sid', {
       httpOnly: true,
-      sameSite: 'strict',
+      sameSite: 'lax',
       secure: isProduction,
       path: '/',
     })

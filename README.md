@@ -37,13 +37,13 @@ preserved. Rebuild the containers after changing source code with
 
 The following non-container workflow is also available for local development:
 
-3. Start the local PostgreSQL database:
+1. Start the local PostgreSQL database:
 
    ```sh
    npm run db:up
    ```
 
-4. Create the initial superadmin account:
+2. Create the initial superadmin account:
 
    ```sh
    npm run admin:create-superadmin
@@ -52,13 +52,13 @@ The following non-container workflow is also available for local development:
    Enter the superadmin email when prompted. The bootstrap command will not
    overwrite an existing account.
 
-5. In one terminal, start the API:
+3. In one terminal, start the API:
 
    ```sh
    npm run server:dev
    ```
 
-6. In another terminal, start the frontend:
+4. In another terminal, start the frontend:
 
    ```sh
    npm run dev

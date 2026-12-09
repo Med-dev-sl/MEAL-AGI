@@ -60,6 +60,18 @@ function Status({ value }) {
   return <span className={`iai-status iai-status-${value}`}>{value.replaceAll('_', ' ')}</span>
 }
 
+function hasPlatformPermission(user, permission) {
+  return (
+    user?.role === 'superadmin' ||
+    user?.isSuperadmin === true ||
+    user?.permissions?.includes(permission) === true
+  )
+}
+
+function hasAnyPlatformPermission(user, permissions) {
+  return permissions.some((permission) => hasPlatformPermission(user, permission))
+}
+
 function IntegrationsAI() {
   const [user, setUser] = useState(null)
   const [tab, setTab] = useState('connections')
@@ -106,22 +118,27 @@ function IntegrationsAI() {
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
 
-  const permissions = user?.permissions ?? []
-  const canReadIntegrations = permissions.some((permission) =>
-    ['platform.integrations.read', 'platform.ai.audit.read'].includes(permission),
+  const canReadIntegrations = hasAnyPlatformPermission(user, [
+    'platform.integrations.read',
+    'platform.ai.audit.read',
+  ])
+  const canReadAi = hasAnyPlatformPermission(user, [
+    'platform.ai.settings.read',
+    'platform.ai.audit.read',
+  ])
+  const canManageConnections = hasPlatformPermission(
+    user,
+    'platform.integrations.manage',
   )
-  const canReadAi = permissions.some((permission) =>
-    ['platform.ai.settings.read', 'platform.ai.audit.read'].includes(permission),
-  )
-  const canManageConnections = permissions.includes('platform.integrations.manage')
-  const canTestConnections = permissions.includes('platform.integrations.test')
-  const canManageAi = permissions.includes('platform.ai.settings.manage')
-  const canManagePrompts = permissions.includes('platform.ai.prompts.manage')
-  const canDisableAi = permissions.includes('platform.ai.disable')
-  const canReadAudit = permissions.includes('platform.ai.audit.read')
-  const canApprove = permissions.some((permission) =>
-    ['platform.integrations.approve', 'platform.ai.approve'].includes(permission),
-  )
+  const canTestConnections = hasPlatformPermission(user, 'platform.integrations.test')
+  const canManageAi = hasPlatformPermission(user, 'platform.ai.settings.manage')
+  const canManagePrompts = hasPlatformPermission(user, 'platform.ai.prompts.manage')
+  const canDisableAi = hasPlatformPermission(user, 'platform.ai.disable')
+  const canReadAudit = hasPlatformPermission(user, 'platform.ai.audit.read')
+  const canApprove = hasAnyPlatformPermission(user, [
+    'platform.integrations.approve',
+    'platform.ai.approve',
+  ])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -129,13 +146,14 @@ function IntegrationsAI() {
     try {
       const currentUser = await requestJson('/api/auth/me')
       setUser(currentUser.user)
-      const currentPermissions = currentUser.user.permissions ?? []
-      const canReadConnections = currentPermissions.some((permission) =>
-        ['platform.integrations.read', 'platform.ai.audit.read'].includes(permission),
-      )
-      const canReadAiSettings = currentPermissions.some((permission) =>
-        ['platform.ai.settings.read', 'platform.ai.audit.read'].includes(permission),
-      )
+      const canReadConnections = hasAnyPlatformPermission(currentUser.user, [
+        'platform.integrations.read',
+        'platform.ai.audit.read',
+      ])
+      const canReadAiSettings = hasAnyPlatformPermission(currentUser.user, [
+        'platform.ai.settings.read',
+        'platform.ai.audit.read',
+      ])
 
       const requests = []
       if (canReadConnections) {
@@ -168,7 +186,7 @@ function IntegrationsAI() {
           requestJson('/api/v1/platform/ai/usage?days=30').then(setUsage),
         )
       }
-      if (currentPermissions.includes('platform.ai.audit.read')) {
+      if (hasPlatformPermission(currentUser.user, 'platform.ai.audit.read')) {
         requests.push(
           requestJson('/api/v1/platform/integrations/audit?pageSize=100').then(
             (result) => setAudit(result.events ?? []),
@@ -870,7 +888,7 @@ function IntegrationsAI() {
                 {change.status === 'validated' && (
                   <div className="iai-review-controls">
                     <span>Independent approval received.</span>
-                    {permissions.some((permission) => ['platform.integrations.manage', 'platform.ai.settings.manage', 'platform.ai.prompts.manage'].includes(permission)) && (
+                    {hasAnyPlatformPermission(user, ['platform.integrations.manage', 'platform.ai.settings.manage', 'platform.ai.prompts.manage']) && (
                       <button className="pum-primary-button" disabled={Boolean(busy)} onClick={() => changeReview(change, 'activate')} type="button">Activate approved change</button>
                     )}
                   </div>

@@ -224,7 +224,8 @@ function OrganizationWorkspace() {
 
   const workspace = selectedWorkspace
   const canManageWorkspace =
-    workspace.contactType === 'owner' && account?.role === 'admin'
+    (workspace.contactType === 'owner' && account?.role === 'admin') ||
+    workspace.workspaceRole === 'organization_admin'
   const primaryColor = /^#[\da-f]{6}$/i.test(workspace.primaryColor)
     ? workspace.primaryColor
     : '#43266B'

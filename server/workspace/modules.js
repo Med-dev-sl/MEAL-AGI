@@ -66,6 +66,87 @@ function readUuid(value, label, fallback = null) {
   return value
 }
 
+function readStringList(value, label, { maxItems = 30, maxLength = 500 } = {}) {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value) || value.length > maxItems) {
+    throw new WorkspaceInputError(`${label} must be a list of no more than ${maxItems} items.`)
+  }
+  return value.map((item, index) =>
+    readText(item, `${label} item ${index + 1}`, maxLength, { required: true }),
+  )
+}
+
+function readProjectLocations(value, country, locationToBeConfirmed) {
+  if (value === undefined || value === null) value = []
+  if (!Array.isArray(value) || value.length > 50) {
+    throw new WorkspaceInputError('Project locations must be a list of no more than 50 locations.')
+  }
+  if (!value.length && !locationToBeConfirmed) {
+    throw new WorkspaceInputError('Add an operating location or mark the location as to be confirmed.')
+  }
+
+  const locations = value.map((location, index) => {
+    if (!isObject(location)) {
+      throw new WorkspaceInputError(`Location ${index + 1} is invalid.`)
+    }
+    const label = readText(location.label, `Location ${index + 1}`, 200, { required: true })
+    const locationCountry = readText(location.country, `Location ${index + 1} country`, 100, {
+      required: true,
+      fallback: country,
+    })
+    const adminHierarchy = readStringList(
+      location.adminHierarchy,
+      `Location ${index + 1} administrative hierarchy`,
+      { maxItems: 8, maxLength: 120 },
+    )
+    const latitude = readNumber(location.latitude, `Location ${index + 1} latitude`)
+    const longitude = readNumber(location.longitude, `Location ${index + 1} longitude`)
+    if (
+      (latitude === null) !== (longitude === null) ||
+      (latitude !== null && (latitude < -90 || latitude > 90)) ||
+      (longitude !== null && (longitude < -180 || longitude > 180))
+    ) {
+      throw new WorkspaceInputError(`Location ${index + 1} coordinates are invalid.`)
+    }
+    const precision = readChoice(
+      location.precision,
+      `Location ${index + 1} precision`,
+      ['exact', 'approximate'],
+      'approximate',
+    )
+    if (precision === 'exact' && latitude === null) {
+      throw new WorkspaceInputError(`Location ${index + 1} needs coordinates for exact precision.`)
+    }
+    if (location.isPrimary !== undefined && typeof location.isPrimary !== 'boolean') {
+      throw new WorkspaceInputError(`Location ${index + 1} primary setting is invalid.`)
+    }
+    return {
+      label,
+      country: locationCountry,
+      adminHierarchy,
+      latitude,
+      longitude,
+      precision,
+      sourceProvider: 'manual',
+      isPrimary: location.isPrimary === true,
+    }
+  })
+
+  if (locations.length) {
+    const primaryCount = locations.filter((location) => location.isPrimary).length
+    if (primaryCount > 1) {
+      throw new WorkspaceInputError('Choose no more than one primary project location.')
+    }
+    if (primaryCount === 0) locations[0].isPrimary = true
+  }
+  return locations
+}
+
+export function validateProjectLocations(value, country) {
+  const normalizedCountry = readText(country, 'Country', 100, { required: true })
+  return readProjectLocations(value, normalizedCountry, true)
+}
+
 function readChoice(value, label, choices, fallback) {
   const choice = value ?? fallback
   if (!choices.includes(choice)) {
@@ -117,8 +198,37 @@ function validateFormFields(value, fallback = []) {
 
 const recordDefinitions = {
   projects: {
-    fields: ['description', 'location', 'lead', 'sector', 'startDate', 'endDate'],
-    statuses: ['draft', 'active', 'on_hold', 'completed', 'archived'],
+    fields: [
+      'code',
+      'summary',
+      'description',
+      'country',
+      'timezone',
+      'location',
+      'locations',
+      'locationToBeConfirmed',
+      'allowNewSubmissions',
+      'lead',
+      'accountableManager',
+      'mealFocalPoint',
+      'sector',
+      'startDate',
+      'endDate',
+      'objectives',
+      'expectedOutcomes',
+      'donor',
+      'grantReference',
+      'grantStartDate',
+      'grantEndDate',
+      'reportingFrequency',
+      'targetPopulation',
+      'plannedParticipants',
+      'currency',
+      'budgetReference',
+      'language',
+      'administrativeHierarchy',
+    ],
+    statuses: ['draft', 'active', 'on_hold', 'completed', 'cancelled', 'archived'],
     defaultStatus: 'draft',
   },
   forms: {
@@ -210,18 +320,108 @@ export function validateWorkspaceRecord(
   let details
   switch (resourceType) {
     case 'projects': {
+      const code = readText(detailsInput.code, 'Project code', 40, { required: true })
+      if (!/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(code)) {
+        throw new WorkspaceInputError('Project code must use 2–40 uppercase letters, numbers, dashes, or underscores.')
+      }
+      const summary = readText(detailsInput.summary, 'Project summary', 4000, { required: true })
+      const country = readText(detailsInput.country, 'Country', 100, { required: true })
+      const accountableManager = readText(
+        detailsInput.accountableManager,
+        'Accountable project manager',
+        160,
+        { required: true },
+      )
       const startDate = readDate(detailsInput.startDate, 'Start date')
+      if (!startDate) {
+        throw new WorkspaceInputError('Project start date is required.')
+      }
       const endDate = readDate(detailsInput.endDate, 'End date')
-      if (startDate && endDate && endDate < startDate) {
-        throw new WorkspaceInputError('End date must be on or after the start date.')
+      if (startDate && endDate && endDate <= startDate) {
+        throw new WorkspaceInputError('Project end date must be after the start date.')
+      }
+      const grantStartDate = readDate(detailsInput.grantStartDate, 'Grant start date')
+      const grantEndDate = readDate(detailsInput.grantEndDate, 'Grant end date')
+      if (grantStartDate && grantEndDate && grantEndDate < grantStartDate) {
+        throw new WorkspaceInputError('Grant end date must be on or after the grant start date.')
+      }
+      const locationToBeConfirmed =
+        detailsInput.locationToBeConfirmed === undefined
+          ? false
+          : detailsInput.locationToBeConfirmed
+      if (typeof locationToBeConfirmed !== 'boolean') {
+        throw new WorkspaceInputError('Location confirmation setting is invalid.')
+      }
+      const allowNewSubmissions =
+        detailsInput.allowNewSubmissions === undefined
+          ? false
+          : detailsInput.allowNewSubmissions
+      if (typeof allowNewSubmissions !== 'boolean') {
+        throw new WorkspaceInputError('Project submission setting is invalid.')
+      }
+      const plannedParticipants = readNumber(
+        detailsInput.plannedParticipants,
+        'Planned participant count',
+      )
+      if (
+        plannedParticipants !== null &&
+        (!Number.isInteger(plannedParticipants) || plannedParticipants < 0)
+      ) {
+        throw new WorkspaceInputError('Planned participant count must be a non-negative whole number.')
+      }
+      const budgetReference = readNumber(detailsInput.budgetReference, 'Budget reference')
+      if (budgetReference !== null && budgetReference < 0) {
+        throw new WorkspaceInputError('Budget reference must be a non-negative amount.')
+      }
+      const currency = readText(detailsInput.currency, 'Currency', 3)
+      if (currency && !/^[A-Za-z]{3}$/.test(currency)) {
+        throw new WorkspaceInputError('Currency must be a three-letter code.')
+      }
+      const timezone = readText(detailsInput.timezone, 'Time zone', 80)
+      if (timezone) {
+        try {
+          new Intl.DateTimeFormat('en', { timeZone: timezone })
+        } catch {
+          throw new WorkspaceInputError('Time zone is invalid.')
+        }
       }
       details = {
+        code,
+        summary,
         description: readText(detailsInput.description, 'Description', 4000),
+        country,
+        timezone,
         location: readText(detailsInput.location, 'Location', 200),
+        locations: readProjectLocations(
+          detailsInput.locations,
+          country,
+          locationToBeConfirmed,
+          allowNewSubmissions,
+        ),
+        locationToBeConfirmed,
         lead: readText(detailsInput.lead, 'Project lead', 120),
+        accountableManager,
+        mealFocalPoint: readText(detailsInput.mealFocalPoint, 'MEAL focal point', 160),
         sector: readText(detailsInput.sector, 'Sector', 120),
         startDate,
         endDate,
+        objectives: readStringList(detailsInput.objectives, 'Objectives'),
+        expectedOutcomes: readStringList(detailsInput.expectedOutcomes, 'Expected outcomes'),
+        donor: readText(detailsInput.donor, 'Donor or funder', 160),
+        grantReference: readText(detailsInput.grantReference, 'Grant reference', 120),
+        grantStartDate,
+        grantEndDate,
+        reportingFrequency: readText(detailsInput.reportingFrequency, 'Reporting frequency', 80),
+        targetPopulation: readText(detailsInput.targetPopulation, 'Target population summary', 1000),
+        plannedParticipants,
+        currency: currency?.toUpperCase() ?? null,
+        budgetReference,
+        language: readText(detailsInput.language, 'Project language', 35),
+        administrativeHierarchy: readStringList(
+          detailsInput.administrativeHierarchy,
+          'Administrative location hierarchy',
+          { maxItems: 8, maxLength: 120 },
+        ),
       }
       break
     }

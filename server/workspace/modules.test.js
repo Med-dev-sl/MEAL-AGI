@@ -70,19 +70,91 @@ test('published form submissions require valid required answers and reject unkno
   )
 })
 
-test('feedback is confidential by default and project dates must be ordered', () => {
+test('feedback is confidential by default', () => {
   const feedback = validateWorkspaceRecord('feedback', {
     title: 'Water access',
     details: { message: 'A new water point is needed.' },
   })
   assert.equal(feedback.details.confidential, true)
+})
 
+test('projects require unique-code-ready metadata, an accountable lead, and a location decision', () => {
+  const project = validateWorkspaceRecord('projects', {
+    title: 'Water access',
+    details: {
+      code: 'WASH-2026',
+      summary: 'Improve reliable access to safe water.',
+      country: 'Kenya',
+      accountableManager: 'Amina Example',
+      startDate: '2026-04-01',
+      endDate: '2026-12-01',
+      locations: [{
+        label: 'Kisumu County',
+        country: 'Kenya',
+        latitude: -0.0917,
+        longitude: 34.768,
+        precision: 'approximate',
+      }],
+      objectives: ['Improve water access'],
+      plannedParticipants: '1200',
+      currency: 'kes',
+    },
+  })
+
+  assert.equal(project.status, 'draft')
+  assert.equal(project.details.code, 'WASH-2026')
+  assert.equal(project.details.locations[0].isPrimary, true)
+  assert.equal(project.details.locations[0].sourceProvider, 'manual')
+  assert.equal(project.details.plannedParticipants, 1200)
+  assert.equal(project.details.currency, 'KES')
+  assert.throws(
+    () => validateWorkspaceRecord('projects', {
+      title: 'Missing manager',
+      details: {
+        code: 'PROJECT-2',
+        summary: 'A valid summary.',
+        country: 'Kenya',
+        startDate: '2026-04-01',
+        locationToBeConfirmed: true,
+      },
+    }),
+    /Accountable project manager/,
+  )
   assert.throws(
     () =>
       validateWorkspaceRecord('projects', {
         title: 'Project dates',
-        details: { startDate: '2026-04-02', endDate: '2026-04-01' },
+        details: {
+          code: 'PROJECT-3',
+          summary: 'A valid summary.',
+          country: 'Kenya',
+          accountableManager: 'Amina Example',
+          startDate: '2026-04-02',
+          endDate: '2026-04-01',
+          locationToBeConfirmed: true,
+        },
       }),
-    /End date must be on or after the start date/,
+    /Project end date must be after the start date/,
+  )
+  assert.throws(
+    () => validateWorkspaceRecord('projects', {
+      title: 'Invalid coordinates',
+      details: {
+        code: 'PROJECT-4',
+        summary: 'A valid summary.',
+        country: 'Kenya',
+        accountableManager: 'Amina Example',
+        startDate: '2026-04-01',
+        locationToBeConfirmed: true,
+        locations: [{
+          label: 'Invalid',
+          country: 'Kenya',
+          latitude: 91,
+          longitude: 35,
+          precision: 'exact',
+        }],
+      },
+    }),
+    /coordinates are invalid/,
   )
 })

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import OrganizationProjects from './OrganizationProjects.jsx'
 import './OrganizationWorkspaceModules.css'
 
 const moduleInfo = {
@@ -147,6 +148,18 @@ function emptyDetails(resourceType) {
     : resourceType === 'feedback'
       ? { category: 'other', projectId: '', message: '', confidential: true }
       : {}
+}
+
+function OrganizationWorkspaceModules(props) {
+  if (props.section === 'projects') {
+    return (
+      <OrganizationProjects
+        canManage={props.canManage}
+        workspace={props.workspace}
+      />
+    )
+  }
+  return <WorkspaceModulePage {...props} />
 }
 
 function WorkspaceModulePage({
@@ -925,4 +938,4 @@ function recordSummary(resourceType, details) {
   }
 }
 
-export default WorkspaceModulePage
+export default OrganizationWorkspaceModules

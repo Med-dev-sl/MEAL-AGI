@@ -7,6 +7,7 @@ import ngoWorkspaceRouter from './ngo-workspace.js'
 
 const organizationA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const organizationB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const workspaceMemberId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const csrf = 'test-csrf-token'
 
 async function withWorkspaceServer({ user, query, transactionQuery }, run) {
@@ -65,6 +66,9 @@ function sessionQueries({ role = 'admin', organizationId = organizationA, onReco
       onRecords?.(sql, values)
       return { rows: [] }
     }
+    if (sql.includes('FROM organization_workspace_project_memberships')) {
+      return { rows: [] }
+    }
     throw new Error(`Unexpected query: ${sql}`)
   }
 }
@@ -105,6 +109,123 @@ test('members cannot read the owner-only people directory', async () => {
   })
 })
 
+test('project list search is scoped to the caller project assignments', async () => {
+  const projectQueries = []
+  await withWorkspaceServer({
+    user: { id: 7 },
+    query: sessionQueries({
+      role: 'member',
+      onRecords: (sql, values) => projectQueries.push({ sql, values }),
+    }),
+  }, async (origin) => {
+    const response = await fetch(
+      `${origin}/api/v1/organization/workspaces/${organizationA}/projects?q=water&page=2&pageSize=10`,
+    )
+    assert.equal(response.status, 200)
+    const result = await response.json()
+    assert.deepEqual(result.projects, [])
+    assert.ok(projectQueries.length >= 3)
+    assert.ok(projectQueries.some(({ sql }) =>
+      sql.includes('organization_workspace_project_memberships'),
+    ))
+    assert.ok(projectQueries.some(({ values }) => values.includes(7)))
+  })
+})
+
+test('project status transitions require explicit impact confirmation', async () => {
+  const transactionQueries = []
+  const transactionQuery = async (sql, values) => {
+    transactionQueries.push({ sql, values })
+    if (sql.includes('FOR UPDATE') && sql.includes("resource_type = 'projects'")) {
+      return {
+        rows: [{
+          status: 'active',
+          details: { allowNewSubmissions: true },
+          updatedAt: new Date().toISOString(),
+        }],
+      }
+    }
+    if (sql.includes("project_role = 'project_manager'")) {
+      return { rows: [{}], rowCount: 1 }
+    }
+    if (sql.includes("COUNT(*) FILTER") && sql.includes("'published'")) {
+      return {
+        rows: [{ publishedForms: 2, pendingSubmissions: 1, openActions: 3 }],
+      }
+    }
+    return { rows: [], rowCount: 1 }
+  }
+  await withWorkspaceServer({
+    user: { id: 7 },
+    query: sessionQueries(),
+    transactionQuery,
+  }, async (origin) => {
+    const endpoint = `${origin}/api/v1/organization/workspaces/${organizationA}/projects/${workspaceMemberId}/status`
+    const requestBody = {
+      status: 'completed',
+      reason: 'Implementation completed',
+      allowNewSubmissions: true,
+      confirmNoPendingOfflineData: true,
+      confirmImpact: false,
+    }
+    const first = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify(requestBody),
+    })
+    const firstResult = await first.json()
+    assert.equal(first.status, 409)
+    assert.equal(firstResult.requiresConfirmation, true)
+    assert.deepEqual(firstResult.impact, {
+      publishedForms: 2,
+      pendingSubmissions: 1,
+      openActions: 3,
+    })
+
+    const confirmed = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ ...requestBody, confirmImpact: true }),
+    })
+    assert.equal(confirmed.status, 200)
+    assert.ok(transactionQueries.some(({ sql }) =>
+      sql.includes('organization_workspace_project_status_events'),
+    ))
+  })
+})
+
+test('project membership cannot revoke the last active project manager', async () => {
+  const transactionQueries = []
+  const transactionQuery = async (sql, values) => {
+    transactionQueries.push({ sql, values })
+    if (sql.includes('SELECT status FROM organization_workspace_records')) {
+      return { rows: [{ status: 'active' }] }
+    }
+    if (sql.includes('SELECT project_role AS "projectRole"')) {
+      return { rows: [{ projectRole: 'project_manager' }] }
+    }
+    if (sql.includes('COUNT(*)::INTEGER AS count')) {
+      return { rows: [{ count: 1 }] }
+    }
+    return { rows: [], rowCount: 1 }
+  }
+  await withWorkspaceServer({
+    user: { id: 7 },
+    query: sessionQueries(),
+    transactionQuery,
+  }, async (origin) => {
+    const response = await fetch(
+      `${origin}/api/v1/organization/workspaces/${organizationA}/projects/${workspaceMemberId}/members/${workspaceMemberId}`,
+      { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } },
+    )
+    assert.equal(response.status, 409)
+    assert.match((await response.json()).error, /another project manager/i)
+    assert.ok(!transactionQueries.some(({ sql }) =>
+      sql.includes("SET status = 'revoked'"),
+    ))
+  })
+})
+
 test('form access fails closed when the assigned plan has no entitlement', async () => {
   let recordQueries = 0
   await withWorkspaceServer({
@@ -123,6 +244,9 @@ test('workspace managers can create records and audit them in the same tenant', 
   const transactionQueries = []
   const transactionQuery = async (sql, values) => {
     transactionQueries.push({ sql, values })
+    if (sql.includes('FROM organization_workspace_members')) {
+      return { rows: [{}], rowCount: 1 }
+    }
     if (sql.startsWith('INSERT INTO organization_workspace_records')) {
       return {
         rows: [{
@@ -151,8 +275,18 @@ test('workspace managers can create records and audit them in the same tenant', 
         },
         body: JSON.stringify({
           title: 'Water access',
-          status: 'active',
-          details: { location: 'North district' },
+          status: 'draft',
+          managerMemberId: workspaceMemberId,
+          details: {
+            code: 'WASH-2026',
+            summary: 'Improve reliable access to safe water.',
+            country: 'Kenya',
+            accountableManager: 'Amina Example',
+            startDate: '2026-04-01',
+            location: 'North district',
+            locationToBeConfirmed: false,
+            locations: [{ label: 'North district', country: 'Kenya' }],
+          },
         }),
       },
     )

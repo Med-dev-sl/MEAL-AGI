@@ -13,21 +13,38 @@ export async function loadOrganizationWorkspaces(actor) {
   const { rows } = await pool.query(
     `WITH workspace_access AS (
        SELECT DISTINCT ON (o.id)
-           o.id, c.contact_type AS "contactType", c.name AS "contactName",
-           c.email AS "contactEmail"
+           o.id, COALESCE(c.contact_type, 'member') AS "contactType",
+           c.name AS "contactName", u.email AS "contactEmail",
+           membership.role AS "workspaceRole"
        FROM users u
-       JOIN organization_contacts c
-         ON LOWER(c.email) = LOWER(u.email)
+       JOIN organizations o
+         ON EXISTS (
+           SELECT 1 FROM organization_contacts contact
+           WHERE contact.organization_id = o.id
+             AND LOWER(contact.email) = LOWER(u.email)
+             AND contact.contact_type IN ('owner', 'operational')
+         )
+         OR EXISTS (
+           SELECT 1 FROM organization_workspace_members member
+           WHERE member.organization_id = o.id AND member.user_id = u.id
+             AND member.status = 'active'
+         )
+       LEFT JOIN organization_contacts c
+         ON c.organization_id = o.id AND LOWER(c.email) = LOWER(u.email)
         AND c.contact_type IN ('owner', 'operational')
-       JOIN organizations o ON o.id = c.organization_id
+       LEFT JOIN organization_workspace_members membership
+         ON membership.organization_id = o.id AND membership.user_id = u.id
+        AND membership.status = 'active'
        WHERE u.id = $1 AND LOWER(u.email) = LOWER($2)
          AND u.role IN ('admin', 'member')
-       ORDER BY o.id, (c.contact_type = 'owner') DESC
+       ORDER BY o.id, (c.contact_type = 'owner') DESC,
+         (membership.role = 'organization_admin') DESC
      )
      SELECT o.id::TEXT AS id, o.slug, o.display_name AS "displayName",
          o.legal_name AS "legalName", o.country, o.status,
          o.created_at AS "createdAt", o.updated_at AS "updatedAt",
          access."contactType", access."contactName", access."contactEmail",
+         access."workspaceRole",
          owner.name AS "ownerName", owner.email AS "ownerEmail",
          operational.name AS "operationalContactName",
          operational.email AS "operationalContactEmail",

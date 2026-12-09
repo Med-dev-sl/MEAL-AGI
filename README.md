@@ -341,8 +341,28 @@ The initial modules support online entry only (no offline sync); reports are
 counts and fixed CSV summaries rather than a configurable report builder.
 People and partners are directory records, not account invitations. Logo
 changes and contact management remain with the platform administrator. The
-contact-email access mapping is an initial workspace gate, not a replacement
-for a future organization membership and role system.
+organization contact-email check remains an entry point; active workspace
+memberships also permit access for accounts assigned to that organization.
+
+The Projects module provides a searchable, paginated portfolio; draft project
+setup with unique project codes and required manager/date/country/location
+checks; profile summaries; team and partner assignments; linked module counts;
+status transitions with reasons, impact warnings, and audit history; and
+manual location labels/coordinates with exact or approximate precision.
+Project users see assigned projects and project-linked records, while
+organization administrators can manage the full portfolio. MEAL administrators
+can work across projects. Project codes are locked after activation except for
+an audited correction.
+
+Project team assignments can currently be made only to existing NGO workspace
+accounts. This release does not provide project-user invitation delivery or
+partner-user login accounts; partners are organization directory records
+assigned to projects. The interactive map and place search are deferred until
+an approved commercial or self-hosted OSM-derived provider is configured.
+Location data can be entered manually; no location query is sent to a third
+party. The status confirmation asks users to check for unsynchronized
+field-device data, but the application cannot inspect offline queues. It does
+not offer offline sync.
 
 ## Deployment: Vercel frontend + Render API
 

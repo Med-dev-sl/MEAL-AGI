@@ -1,0 +1,524 @@
+.ngo-projects,
+.ngo-project-profile {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ngo-projects-header,
+.ngo-project-profile-header,
+.ngo-project-form-heading,
+.ngo-project-list-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.ngo-projects-header h1,
+.ngo-project-profile-header h2,
+.ngo-project-form-heading h2 {
+  margin: 0;
+  color: #30283a;
+  font-size: clamp(24px, 3vw, 32px);
+  letter-spacing: -0.8px;
+}
+
+.ngo-projects-header p:last-child,
+.ngo-project-form-heading > p,
+.ngo-project-profile-header > div > p:not(.ngo-eyebrow) {
+  margin: 8px 0 0;
+  color: var(--ngo-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.ngo-project-list {
+  display: grid;
+  gap: 14px;
+}
+
+.ngo-project-status-counts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ngo-project-status-counts button {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--ngo-line);
+  border-radius: 9px;
+  background: #fff;
+  color: #746d7c;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ngo-project-status-counts button.is-selected {
+  border-color: var(--ngo-primary);
+  box-shadow: 0 0 0 1px var(--ngo-primary);
+}
+
+.ngo-project-status-counts strong {
+  color: #342d40;
+  font-size: 19px;
+}
+
+.ngo-project-status-counts span {
+  font-size: 9px;
+}
+
+.ngo-project-filters,
+.ngo-project-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.ngo-project-filters {
+  padding: 14px;
+  border: 1px solid var(--ngo-line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ngo-project-filters label,
+.ngo-project-form label:not(.ngo-module-checkbox),
+.ngo-project-status-select {
+  display: grid;
+  gap: 6px;
+  color: #514a5c;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.ngo-project-filters input,
+.ngo-project-filters select,
+.ngo-project-form input,
+.ngo-project-form select,
+.ngo-project-form textarea,
+.ngo-project-status-form textarea,
+.ngo-project-assignment-form select {
+  width: 100%;
+  min-height: 37px;
+  padding: 8px 10px;
+  border: 1px solid #e3dfe7;
+  border-radius: 7px;
+  background: #fff;
+  color: #342d40;
+  font: inherit;
+  font-size: 11px;
+}
+
+.ngo-project-form textarea,
+.ngo-project-status-form textarea {
+  min-height: 75px;
+  resize: vertical;
+}
+
+.ngo-project-filters input:focus,
+.ngo-project-filters select:focus,
+.ngo-project-form input:focus,
+.ngo-project-form select:focus,
+.ngo-project-form textarea:focus,
+.ngo-project-status-form textarea:focus,
+.ngo-project-assignment-form select:focus {
+  outline: 2px solid color-mix(in srgb, var(--ngo-primary) 35%, white);
+  outline-offset: 1px;
+}
+
+.ngo-project-list-heading {
+  align-items: center;
+  color: #645d6c;
+  font-size: 11px;
+}
+
+.ngo-project-table {
+  display: grid;
+  gap: 7px;
+}
+
+.ngo-project-row {
+  display: grid;
+  grid-template-columns: 90px minmax(160px, 1.5fr) minmax(140px, 1fr) minmax(120px, 1fr) 100px 100px 18px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--ngo-line);
+  border-radius: 9px;
+  background: #fff;
+  color: #6e6776;
+  font: inherit;
+  font-size: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ngo-project-row:hover {
+  border-color: color-mix(in srgb, var(--ngo-primary) 48%, white);
+  background: #fdfbff;
+}
+
+.ngo-project-code {
+  color: var(--ngo-primary);
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.ngo-project-name {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.ngo-project-name strong {
+  overflow: hidden;
+  color: #342d40;
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+
+.ngo-project-name small {
+  overflow: hidden;
+  color: #8c8593;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ngo-project-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #756d7c;
+  font-size: 10px;
+}
+
+.ngo-project-form {
+  gap: 14px;
+}
+
+.ngo-project-form-heading {
+  align-items: flex-start;
+}
+
+.ngo-project-form-heading h2 {
+  font-size: 20px;
+}
+
+.ngo-project-form-heading > p {
+  max-width: 320px;
+  margin: 0;
+}
+
+.ngo-project-locations {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #e8e3ec;
+  border-radius: 9px;
+}
+
+.ngo-project-locations legend {
+  padding-inline: 5px;
+  color: #514a5c;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.ngo-project-locations > p,
+.ngo-project-map-note {
+  margin: 0;
+  color: #817a89;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.ngo-project-location-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #f0edf2;
+  border-radius: 8px;
+  background: #fcfbfd;
+}
+
+.ngo-project-location-card small {
+  color: #817a89;
+  font-size: 9px;
+}
+
+.ngo-project-form input[type="checkbox"] {
+  width: 16px;
+  min-height: 16px;
+  accent-color: var(--ngo-primary);
+}
+
+.ngo-project-profile-header {
+  align-items: flex-start;
+  padding: 5px 0;
+}
+
+.ngo-project-profile-header h2 {
+  margin-bottom: 4px;
+}
+
+.ngo-project-profile-header .ngo-module-status {
+  display: inline-flex;
+  margin-top: 9px;
+}
+
+.ngo-project-back {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ngo-primary);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ngo-project-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ngo-project-summary-grid article {
+  display: grid;
+  gap: 9px;
+  padding: 15px;
+  border: 1px solid var(--ngo-line);
+  border-radius: 9px;
+  background: #fff;
+}
+
+.ngo-project-summary-grid article span {
+  color: #817a89;
+  font-size: 9px;
+}
+
+.ngo-project-summary-grid article strong {
+  color: #342d40;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.ngo-project-profile-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ngo-project-profile-columns > .ngo-module-card {
+  min-width: 0;
+}
+
+.ngo-project-profile-columns h3,
+.ngo-project-profile-columns h4 {
+  margin: 0 0 10px;
+  color: #342d40;
+  font-size: 13px;
+}
+
+.ngo-project-profile-columns h4 {
+  margin-top: 16px;
+  font-size: 10px;
+}
+
+.ngo-project-profile-columns p {
+  color: #746d7c;
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.ngo-project-locations-list,
+.ngo-project-text-list,
+.ngo-project-assignment-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ngo-project-locations-list li,
+.ngo-project-assignment-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid #f0edf2;
+}
+
+.ngo-project-locations-list li {
+  display: grid;
+}
+
+.ngo-project-locations-list strong,
+.ngo-project-assignment-list strong {
+  color: #514a5c;
+  font-size: 10px;
+}
+
+.ngo-project-locations-list span,
+.ngo-project-locations-list small,
+.ngo-project-assignment-list small {
+  color: #827a8b;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.ngo-project-text-list {
+  padding-left: 17px;
+  list-style: disc;
+  color: #746d7c;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.ngo-project-assignment-form {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 13px;
+}
+
+.ngo-project-assignment-form label {
+  display: grid;
+  gap: 5px;
+  color: #514a5c;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.ngo-project-assignment-list li {
+  align-items: center;
+}
+
+.ngo-project-assignment-list li > span {
+  display: grid;
+  gap: 5px;
+}
+
+.ngo-project-details {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+}
+
+.ngo-project-details div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f0edf2;
+}
+
+.ngo-project-details dt {
+  color: #827a8b;
+  font-size: 9px;
+}
+
+.ngo-project-details dd {
+  margin: 0;
+  color: #514a5c;
+  font-size: 9px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.ngo-project-status-form {
+  display: grid;
+  gap: 10px;
+}
+
+.ngo-project-impact {
+  display: grid;
+  gap: 5px;
+  padding: 11px;
+  border: 1px solid #f1dfb6;
+  border-radius: 8px;
+  background: #fff9eb;
+  color: #71592b;
+  font-size: 10px;
+}
+
+.ngo-project-impact p {
+  margin: 5px 0 0;
+  font-size: 9px;
+}
+
+@media (max-width: 900px) {
+  .ngo-project-row {
+    grid-template-columns: 80px minmax(150px, 1fr) 100px 90px 80px;
+  }
+
+  .ngo-project-row > :nth-child(3),
+  .ngo-project-row > :nth-child(4),
+  .ngo-project-row > :nth-child(6) {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .ngo-projects-header,
+  .ngo-project-profile-header,
+  .ngo-project-form-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ngo-project-status-counts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ngo-project-filters,
+  .ngo-project-form-grid,
+  .ngo-project-profile-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ngo-project-row {
+    grid-template-columns: 65px minmax(100px, 1fr) 82px;
+    gap: 7px;
+    padding: 10px;
+  }
+
+  .ngo-project-row > :nth-child(5) {
+    display: none;
+  }
+
+  .ngo-project-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .ngo-project-filters,
+  .ngo-project-form-grid,
+  .ngo-project-profile-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .ngo-project-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .ngo-project-row > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .ngo-project-row > :nth-child(5) {
+    display: inline-flex;
+  }
+}

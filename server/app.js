@@ -44,7 +44,9 @@ export function createApp() {
     next()
   })
   app.use(helmet())
-  app.use(express.json({ limit: '10kb' }))
+  // Release notes allow 20,000 characters and rollout allowlists can hold up
+  // to 500 organization IDs, so a 10 KB cap rejected valid requests.
+  app.use(express.json({ limit: '256kb' }))
   app.use(
     session({
       name: 'meal.sid',
@@ -87,6 +89,24 @@ export function createApp() {
     )
     if (response.headersSent) {
       next(error)
+      return
+    }
+
+    if (error.type === 'entity.too.large') {
+      response.status(413).json({
+        error: 'The request is too large. Reduce the content and try again.',
+      })
+      return
+    }
+
+    if (error.type === 'entity.parse.failed') {
+      response.status(400).json({ error: 'The request body is not valid JSON.' })
+      return
+    }
+
+    const status = Number.isInteger(error.status) ? error.status : 500
+    if (status >= 400 && status < 500) {
+      response.status(status).json({ error: 'The request could not be processed.' })
       return
     }
 

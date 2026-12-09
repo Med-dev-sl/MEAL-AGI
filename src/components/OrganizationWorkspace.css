@@ -235,6 +235,22 @@
   cursor: wait;
 }
 
+.ngo-topbar-signout {
+  display: none;
+  min-height: 33px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: #716b7a;
+  font-size: 9px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.ngo-topbar-signout:hover:not(:disabled) {
+  color: var(--ngo-purple);
+}
+
 .ngo-content {
   width: min(1380px, 100%);
   margin-inline: auto;
@@ -955,6 +971,11 @@
 
   .ngo-account > span:nth-child(2) {
     max-width: 130px;
+  }
+
+  .ngo-topbar-signout {
+    display: inline-flex;
+    align-items: center;
   }
 
   .ngo-refresh {

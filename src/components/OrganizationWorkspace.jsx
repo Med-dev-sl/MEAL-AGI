@@ -261,6 +261,14 @@ function OrganizationWorkspace() {
             >
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
+            <button
+              className="ngo-topbar-signout"
+              disabled={signingOut}
+              onClick={signOut}
+              type="button"
+            >
+              {signingOut ? 'Signing out…' : 'Sign out'}
+            </button>
           </div>
         </header>
 

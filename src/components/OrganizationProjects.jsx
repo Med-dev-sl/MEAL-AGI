@@ -560,11 +560,11 @@ function ProjectPage({ workspace, canManage }) {
                 {countryOptions.map((country) => <option key={country} value={country}>{country}</option>)}
               </select>
             </label>
-            <label>Sector<input onChange={(event) => { setFilters((current) => ({ ...current, sector: event.target.value })); setPage(1) }} value={filters.sector} /></label>
-            <label>Manager email<input onChange={(event) => { setFilters((current) => ({ ...current, manager: event.target.value })); setPage(1) }} value={filters.manager} /></label>
-            <label>Partner name<input onChange={(event) => { setFilters((current) => ({ ...current, partner: event.target.value })); setPage(1) }} value={filters.partner} /></label>
-            <label>Starts after<input onChange={(event) => { setFilters((current) => ({ ...current, startAfter: event.target.value })); setPage(1) }} type="date" value={filters.startAfter} /></label>
-            <label>Ends before<input onChange={(event) => { setFilters((current) => ({ ...current, endBefore: event.target.value })); setPage(1) }} type="date" value={filters.endBefore} /></label>
+            <label>Sector<input onChange={(event) => { setFilters((current) => ({ ...current, sector: event.target.value })); setPage(1) }} placeholder="e.g. Health, education" value={filters.sector} /></label>
+            <label>Manager email<input onChange={(event) => { setFilters((current) => ({ ...current, manager: event.target.value })); setPage(1) }} placeholder="name@example.org" value={filters.manager} /></label>
+            <label>Partner name<input onChange={(event) => { setFilters((current) => ({ ...current, partner: event.target.value })); setPage(1) }} placeholder="Organization name" value={filters.partner} /></label>
+            <label>Starts after<input onChange={(event) => { setFilters((current) => ({ ...current, startAfter: event.target.value })); setPage(1) }} title="Show projects starting on or after this date" type="date" value={filters.startAfter} /><small className="ngo-project-input-hint">Filter projects from this date onward.</small></label>
+            <label>Ends before<input onChange={(event) => { setFilters((current) => ({ ...current, endBefore: event.target.value })); setPage(1) }} title="Show projects ending on or before this date" type="date" value={filters.endBefore} /><small className="ngo-project-input-hint">Filter projects through this date.</small></label>
             <label>Sort by
               <select onChange={(event) => setFilters((current) => ({ ...current, sort: event.target.value }))} value={filters.sort}>
                 <option value="recent">Recent activity</option><option value="name">Name</option>
@@ -630,65 +630,65 @@ function ProjectForm({
         {!editing && <p>New projects are private drafts until a project manager is assigned and an authorized user activates them.</p>}
       </div>
       <div className="ngo-project-form-grid">
-        <label>Project title<input maxLength="160" name="name" onChange={(event) => onChange('name', event.target.value)} required value={details.name ?? project?.title ?? ''} /></label>
-        <label>Project code<input maxLength="40" onChange={(event) => onChange('code', event.target.value.toUpperCase())} pattern="[A-Z0-9][A-Z0-9_-]{1,39}" required value={details.code ?? ''} /></label>
-        <label>Country<input maxLength="100" onChange={(event) => onChange('country', event.target.value)} required value={details.country ?? ''} /></label>
-        <label>Sector/theme<input maxLength="120" onChange={(event) => onChange('sector', event.target.value)} value={details.sector ?? ''} /></label>
-        <label>Planned start date<input onChange={(event) => onChange('startDate', event.target.value)} required type="date" value={details.startDate ?? ''} /></label>
-        <label>Planned end date<input onChange={(event) => onChange('endDate', event.target.value)} type="date" value={details.endDate ?? ''} /></label>
+        <label>Project title<input maxLength="160" name="name" onChange={(event) => onChange('name', event.target.value)} placeholder="e.g. Community WASH Improvement Project" required value={details.name ?? project?.title ?? ''} /></label>
+        <label>Project code<input maxLength="40" onChange={(event) => onChange('code', event.target.value.toUpperCase())} pattern="[A-Z0-9][A-Z0-9_-]{1,39}" placeholder="e.g. WASH-2026-01" required title="Use 2-40 uppercase letters, numbers, hyphens, or underscores." value={details.code ?? ''} /></label>
+        <label>Country<input maxLength="100" onChange={(event) => onChange('country', event.target.value)} placeholder="e.g. Kenya" required value={details.country ?? ''} /></label>
+        <label>Sector/theme<input maxLength="120" onChange={(event) => onChange('sector', event.target.value)} placeholder="e.g. Health, education, WASH" value={details.sector ?? ''} /></label>
+        <label>Planned start date<input onChange={(event) => onChange('startDate', event.target.value)} required title="Choose the date project activities are planned to begin." type="date" value={details.startDate ?? ''} /><small className="ngo-project-input-hint">When project activities are expected to begin.</small></label>
+        <label>Planned end date<input onChange={(event) => onChange('endDate', event.target.value)} title="Optional. Must be later than the planned start date." type="date" value={details.endDate ?? ''} /><small className="ngo-project-input-hint">Optional; must be after the start date.</small></label>
         {!editing && (
           <label>Accountable project manager
             <select onChange={(event) => {
               onManagerChange(event.target.value)
               const selected = members.find((member) => member.id === event.target.value)
               if (selected) onChange('accountableManager', selected.name)
-            }} required value={managerMemberId}>
-              <option value="">Select a workspace member</option>
+            }} required title="This active workspace member will be assigned as the project's manager." value={managerMemberId}>
+              <option value="">Choose the accountable manager</option>
               {members.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.email}</option>)}
             </select>
           </label>
         )}
-        <label>Project lead<input maxLength="120" onChange={(event) => onChange('lead', event.target.value)} value={details.lead ?? ''} /></label>
-        <label>MEAL focal point<input maxLength="160" onChange={(event) => onChange('mealFocalPoint', event.target.value)} value={details.mealFocalPoint ?? ''} /></label>
+        <label>Project lead<input maxLength="120" onChange={(event) => onChange('lead', event.target.value)} placeholder="Name or role responsible for delivery" value={details.lead ?? ''} /></label>
+        <label>MEAL focal point<input maxLength="160" onChange={(event) => onChange('mealFocalPoint', event.target.value)} placeholder="Name or role responsible for MEAL" value={details.mealFocalPoint ?? ''} /></label>
         <label>Project time zone<input maxLength="80" onChange={(event) => onChange('timezone', event.target.value)} placeholder="e.g. Africa/Nairobi" value={details.timezone ?? ''} /></label>
-        <label>Project language<input maxLength="35" onChange={(event) => onChange('language', event.target.value)} value={details.language ?? ''} /></label>
+        <label>Project language<input maxLength="35" onChange={(event) => onChange('language', event.target.value)} placeholder="e.g. English, Swahili" value={details.language ?? ''} /></label>
         <label>Reporting frequency<input maxLength="80" onChange={(event) => onChange('reportingFrequency', event.target.value)} placeholder="Monthly, quarterly…" value={details.reportingFrequency ?? ''} /></label>
-        <label>Target population (aggregate only)<input maxLength="1000" onChange={(event) => onChange('targetPopulation', event.target.value)} value={details.targetPopulation ?? ''} /></label>
-        <label>Planned participant count<input min="0" onChange={(event) => onChange('plannedParticipants', event.target.value)} step="1" type="number" value={details.plannedParticipants ?? ''} /></label>
-        <label>Donor or funder<input maxLength="160" onChange={(event) => onChange('donor', event.target.value)} value={details.donor ?? ''} /></label>
-        <label>Grant/award reference<input maxLength="120" onChange={(event) => onChange('grantReference', event.target.value)} value={details.grantReference ?? ''} /></label>
-        <label>Grant period start<input onChange={(event) => onChange('grantStartDate', event.target.value)} type="date" value={details.grantStartDate ?? ''} /></label>
-        <label>Grant period end<input onChange={(event) => onChange('grantEndDate', event.target.value)} type="date" value={details.grantEndDate ?? ''} /></label>
-        <label>Budget reference total (not a ledger)<input min="0" onChange={(event) => onChange('budgetReference', event.target.value)} step="any" type="number" value={details.budgetReference ?? ''} /></label>
-        <label>Currency code<input maxLength="3" onChange={(event) => onChange('currency', event.target.value.toUpperCase())} pattern="[A-Za-z]{3}" value={details.currency ?? ''} /></label>
+        <label>Target population (aggregate only)<input maxLength="1000" onChange={(event) => onChange('targetPopulation', event.target.value)} placeholder="e.g. Rural households in flood-prone areas; no names" value={details.targetPopulation ?? ''} /></label>
+        <label>Planned participant count<input min="0" onChange={(event) => onChange('plannedParticipants', event.target.value)} placeholder="e.g. 1200" step="1" title="Enter an aggregate whole-number target, not individual records." type="number" value={details.plannedParticipants ?? ''} /></label>
+        <label>Donor or funder<input maxLength="160" onChange={(event) => onChange('donor', event.target.value)} placeholder="e.g. UNICEF" value={details.donor ?? ''} /></label>
+        <label>Grant/award reference<input maxLength="120" onChange={(event) => onChange('grantReference', event.target.value)} placeholder="e.g. GRANT-2026-014" value={details.grantReference ?? ''} /></label>
+        <label>Grant period start<input onChange={(event) => onChange('grantStartDate', event.target.value)} title="Optional start date for the grant or award period." type="date" value={details.grantStartDate ?? ''} /><small className="ngo-project-input-hint">Optional start date from the award.</small></label>
+        <label>Grant period end<input onChange={(event) => onChange('grantEndDate', event.target.value)} title="Optional end date for the grant or award period." type="date" value={details.grantEndDate ?? ''} /><small className="ngo-project-input-hint">Optional end date from the award.</small></label>
+        <label>Budget reference total (not a ledger)<input min="0" onChange={(event) => onChange('budgetReference', event.target.value)} placeholder="e.g. 250000" step="any" title="Enter a planning reference only; this is not a financial ledger." type="number" value={details.budgetReference ?? ''} /></label>
+        <label>Currency code<input maxLength="3" onChange={(event) => onChange('currency', event.target.value.toUpperCase())} pattern="[A-Za-z]{3}" placeholder="e.g. USD" title="Enter a three-letter currency code." value={details.currency ?? ''} /></label>
       </div>
-      <label>Project summary / purpose<textarea maxLength="4000" onChange={(event) => onChange('summary', event.target.value)} required rows="3" value={details.summary ?? ''} /></label>
-      <label>Additional project description<textarea maxLength="4000" onChange={(event) => onChange('description', event.target.value)} rows="3" value={details.description ?? ''} /></label>
-      <label>Objectives (one per line)<textarea onChange={(event) => setLines('objectives', event.target.value)} rows="3" value={(details.objectives ?? []).join('\n')} /></label>
-      <label>Expected results/outcomes (one per line)<textarea onChange={(event) => setLines('expectedOutcomes', event.target.value)} rows="3" value={(details.expectedOutcomes ?? []).join('\n')} /></label>
-      <label>Administrative location hierarchy (one per line)<textarea onChange={(event) => setLines('administrativeHierarchy', event.target.value)} rows="2" value={(details.administrativeHierarchy ?? []).join('\n')} /></label>
+      <label>Project summary / purpose<textarea maxLength="4000" onChange={(event) => onChange('summary', event.target.value)} placeholder="Describe the need, purpose, and change this project aims to achieve." required rows="3" value={details.summary ?? ''} /></label>
+      <label>Additional project description<textarea maxLength="4000" onChange={(event) => onChange('description', event.target.value)} placeholder="Add context, approach, or implementation details. Do not include beneficiary names or sensitive personal data." rows="3" value={details.description ?? ''} /></label>
+      <label>Objectives (one per line)<textarea onChange={(event) => setLines('objectives', event.target.value)} placeholder={'Improve access to safe water\nStrengthen community-led maintenance'} rows="3" value={(details.objectives ?? []).join('\n')} /></label>
+      <label>Expected results/outcomes (one per line)<textarea onChange={(event) => setLines('expectedOutcomes', event.target.value)} placeholder={'Households use safer water sources\nLocal committees maintain water points'} rows="3" value={(details.expectedOutcomes ?? []).join('\n')} /></label>
+      <label>Administrative location hierarchy (one per line)<textarea onChange={(event) => setLines('administrativeHierarchy', event.target.value)} placeholder={'County\nDistrict\nWard'} rows="2" value={(details.administrativeHierarchy ?? []).join('\n')} /></label>
       <fieldset className="ngo-project-locations">
         <legend>Operating locations</legend>
         <p>Enter location details or coordinates manually. Map search is unavailable until an approved map provider is configured. Do not enter beneficiary details.</p>
         {details.locations?.map((location, index) => (
           <div className="ngo-project-location-card" key={location.id ?? index}>
             <div className="ngo-project-form-grid">
-              <label>Location label<input maxLength="200" onChange={(event) => onLocationChange(index, 'label', event.target.value)} required value={location.label ?? ''} /></label>
-              <label>Country<input maxLength="100" onChange={(event) => onLocationChange(index, 'country', event.target.value)} required value={location.country ?? details.country ?? ''} /></label>
-              <label>Latitude<input max="90" min="-90" onChange={(event) => onLocationChange(index, 'latitude', event.target.value)} step="any" type="number" value={location.latitude ?? ''} /></label>
-              <label>Longitude<input max="180" min="-180" onChange={(event) => onLocationChange(index, 'longitude', event.target.value)} step="any" type="number" value={location.longitude ?? ''} /></label>
-              <label>Precision<select onChange={(event) => onLocationChange(index, 'precision', event.target.value)} value={location.precision ?? 'approximate'}><option value="approximate">Approximate</option><option value="exact">Exact</option></select></label>
-              <label className="ngo-module-checkbox"><input checked={location.isPrimary === true} onChange={(event) => onLocationChange(index, 'isPrimary', event.target.checked)} type="checkbox" />Primary location</label>
+              <label>Location label<input maxLength="200" onChange={(event) => onLocationChange(index, 'label', event.target.value)} placeholder="e.g. North district project area" required value={location.label ?? ''} /></label>
+              <label>Country<input maxLength="100" onChange={(event) => onLocationChange(index, 'country', event.target.value)} placeholder="e.g. Kenya" required value={location.country ?? details.country ?? ''} /></label>
+              <label>Latitude<input max="90" min="-90" onChange={(event) => onLocationChange(index, 'latitude', event.target.value)} placeholder="e.g. -1.2864" step="any" title="Optional decimal degrees from -90 to 90." type="number" value={location.latitude ?? ''} /></label>
+              <label>Longitude<input max="180" min="-180" onChange={(event) => onLocationChange(index, 'longitude', event.target.value)} placeholder="e.g. 36.8172" step="any" title="Optional decimal degrees from -180 to 180." type="number" value={location.longitude ?? ''} /></label>
+              <label>Precision<select onChange={(event) => onLocationChange(index, 'precision', event.target.value)} title="Choose exact only when coordinates identify the precise location." value={location.precision ?? 'approximate'}><option value="approximate">Approximate</option><option value="exact">Exact</option></select></label>
+              <label className="ngo-module-checkbox"><input checked={location.isPrimary === true} onChange={(event) => onLocationChange(index, 'isPrimary', event.target.checked)} title="Mark the main operating location for this project." type="checkbox" />Primary location</label>
             </div>
             {location.sourceProvider && <small>Source: {location.sourceProvider}</small>}
             <button className="ngo-module-secondary" onClick={() => onLocationRemove(index)} type="button">Remove location</button>
           </div>
         ))}
-        <label className="ngo-module-checkbox"><input checked={details.locationToBeConfirmed === true} onChange={(event) => onChange('locationToBeConfirmed', event.target.checked)} type="checkbox" />Location to be confirmed</label>
+        <label className="ngo-module-checkbox"><input checked={details.locationToBeConfirmed === true} onChange={(event) => onChange('locationToBeConfirmed', event.target.checked)} title="Use this when the project location has not been decided yet." type="checkbox" />Location to be confirmed</label>
         <button className="ngo-module-secondary" onClick={onLocationAdd} type="button">+ Add location</button>
       </fieldset>
       {showCorrection && (
-        <label>Project code correction reason (required only when changing code)<textarea maxLength="500" onChange={(event) => onChange('codeCorrectionReason', event.target.value)} rows="2" value={details.codeCorrectionReason ?? ''} /></label>
+        <label>Project code correction reason (required only when changing code)<textarea maxLength="500" onChange={(event) => onChange('codeCorrectionReason', event.target.value)} placeholder="Explain why the code needs correction (5-500 characters)." rows="2" value={details.codeCorrectionReason ?? ''} /></label>
       )}
       <div className="ngo-module-toolbar">
         <button className="ngo-module-primary" disabled={saving} type="submit">{saving ? 'Saving…' : editing ? 'Save project changes' : 'Create project draft'}</button>
@@ -768,7 +768,7 @@ function ProjectProfile({
           {canEdit && allowedNext.length > 0 && (
             <label className="ngo-project-status-select">Change status
               <select onChange={(event) => onStatusChange(event.target.value)} value={statusTarget}>
-                <option value="">Choose status</option>
+                <option value="">Choose a project status</option>
                 {allowedNext.map((status) => <option key={status} value={status}>{titleByStatus[status]}</option>)}
               </select>
             </label>
@@ -780,12 +780,12 @@ function ProjectProfile({
           <strong>Change status to {titleByStatus[statusTarget]}</strong>
           {['on_hold', 'completed', 'cancelled', 'archived'].includes(statusTarget) ||
             (statusTarget === 'active' && project.status === 'archived') ? (
-            <label>Reason<textarea maxLength="1000" minLength="5" onChange={(event) => onStatusReasonChange(event.target.value)} required rows="2" value={statusReason} /></label>
+            <label>Reason<textarea maxLength="1000" minLength="5" onChange={(event) => onStatusReasonChange(event.target.value)} placeholder="Explain why this status change is needed (5-1000 characters)." required rows="2" value={statusReason} /></label>
           ) : null}
           {['on_hold', 'completed'].includes(statusTarget) && (
             <label>Accept new project submissions?
               <select onChange={(event) => onAllowNewSubmissionsChange(event.target.value)} required value={allowNewSubmissions}>
-                <option value="">Choose closeout policy</option>
+                <option value="">Choose whether new submissions remain open</option>
                 <option value="false">No, stop new submissions</option>
                 <option value="true">Yes, allow closeout/pause submissions</option>
               </select>
@@ -859,15 +859,15 @@ function ProjectProfile({
           <section className="ngo-module-card"><h3>Project team</h3>
             {canManageTeam && availableMembers.length > 0 && (
               <form className="ngo-project-assignment-form" onSubmit={onAssignMember}>
-                <label>Workspace member<select onChange={(event) => onMemberIdChange(event.target.value)} required value={memberId}><option value="">Choose member</option>{availableMembers.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.email}</option>)}</select></label>
-                <label>Project role<select onChange={(event) => onMemberRoleChange(event.target.value)} value={memberRole}>{projectRoles.map((role) => <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>)}</select></label>
+                <label>Workspace member<select onChange={(event) => onMemberIdChange(event.target.value)} required value={memberId}><option value="">Choose a workspace member to assign</option>{availableMembers.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.email}</option>)}</select></label>
+                <label>Project role<select onChange={(event) => onMemberRoleChange(event.target.value)} title="Choose the access level this member needs for this project." value={memberRole}>{projectRoles.map((role) => <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>)}</select></label>
                 <button className="ngo-module-primary" disabled={saving} type="submit">Assign member</button>
               </form>
             )}
             {members.length ? <ul className="ngo-project-assignment-list">{members.map((member) => <li key={member.id}><span><strong>{member.name}</strong><small>{member.projectRole.replaceAll('_', ' ')} · {member.email}</small></span>{canManageTeam && <button className="ngo-module-secondary" disabled={saving} onClick={() => onRevokeMember(member.id)} type="button">Revoke</button>}</li>)}</ul> : <p className="ngo-module-muted">No team members assigned.</p>}
           </section>
           <section className="ngo-module-card"><h3>Project partners</h3>
-            {canManageTeam && availablePartners.length > 0 && <form className="ngo-project-assignment-form" onSubmit={onAssignPartner}><label>Organization partner<select onChange={(event) => onPartnerIdChange(event.target.value)} required value={partnerId}><option value="">Choose partner</option>{availablePartners.map((partner) => <option key={partner.id} value={partner.id}>{partner.title}</option>)}</select></label><button className="ngo-module-primary" disabled={saving} type="submit">Assign partner</button></form>}
+            {canManageTeam && availablePartners.length > 0 && <form className="ngo-project-assignment-form" onSubmit={onAssignPartner}><label>Organization partner<select onChange={(event) => onPartnerIdChange(event.target.value)} required value={partnerId}><option value="">Choose a partner to assign</option>{availablePartners.map((partner) => <option key={partner.id} value={partner.id}>{partner.title}</option>)}</select></label><button className="ngo-module-primary" disabled={saving} type="submit">Assign partner</button></form>}
             {partners.length ? <ul className="ngo-project-assignment-list">{partners.map((partner) => <li key={partner.id}><span><strong>{partner.title}</strong><small>{partner.partnerDetails.partnerType ?? 'Partner'}</small></span>{canManageTeam && <button className="ngo-module-secondary" disabled={saving} onClick={() => onRevokePartner(partner.id)} type="button">Revoke</button>}</li>)}</ul> : <p className="ngo-module-muted">No partners assigned. Add partner directory records from People &amp; Partners first.</p>}
           </section>
         </div>

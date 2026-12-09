@@ -80,8 +80,11 @@ export function createApp() {
   app.use('/api/v1', organizationIntegrationsRouter)
   app.use('/api/v1/platform', platformPlansRouter)
   app.use('/api', healthRouter)
-  app.use((error, _request, response, next) => {
-    console.error('Unhandled API error:', error)
+  app.use((error, request, response, next) => {
+    console.error(
+      `Unhandled API error [${request.id}] ${request.method} ${request.originalUrl}:`,
+      error,
+    )
     if (response.headersSent) {
       next(error)
       return

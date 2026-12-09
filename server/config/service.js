@@ -531,7 +531,11 @@ export async function loadChangeRequests(filters = {}) {
 
 export async function loadCatalogue(environment = 'production') {
   if (!environmentSet.has(environment)) throw new ConfigError('Environment is invalid.')
-  await applyDueConfigChanges()
+  try {
+    await applyDueConfigChanges()
+  } catch (error) {
+    console.error('Configuration propagation failed during catalogue read:', error)
+  }
   const { rows } = await pool.query(
     `SELECT d.key, d.name, d.description, d.owner_module AS "ownerModule",
         d.group_key AS "groupKey", d.type, d.scope,
@@ -1606,7 +1610,13 @@ async function upsertRollout(client, {
 }
 
 export async function loadFeatureFlags() {
-  await applyDueConfigChanges()
+  try {
+    await applyDueConfigChanges()
+  } catch (error) {
+    // Scheduling is best-effort on reads; a propagation fault must not make the
+    // feature catalogue unavailable.
+    console.error('Configuration propagation failed during feature read:', error)
+  }
   const [flagResult, rolloutResult, dependencyResult] = await Promise.all([
     pool.query(
       `SELECT key, name, description, owner_module AS "ownerModule", status,
@@ -1940,6 +1950,9 @@ export async function applyDueConfigChanges() {
        FOR UPDATE SKIP LOCKED`,
     )
     for (const due of dueRequests) {
+      // A failed activation must not abort the surrounding transaction; otherwise
+      // every configuration read fails until the scheduled row is repaired.
+      await client.query('SAVEPOINT config_due_change')
       const { rows } = await client.query(
         `SELECT * FROM config_change_requests WHERE id = $1`,
         [due.id],
@@ -1951,26 +1964,37 @@ export async function applyDueConfigChanges() {
           actor: { platformUserId: request.requester_platform_user_id },
           requestId: randomUUID(),
         })
+        await client.query('RELEASE SAVEPOINT config_due_change')
       } catch (error) {
-        await client.query(
-          `UPDATE config_change_requests
-           SET status = 'rejected', rejected_at = NOW(),
-               rejection_reason = $2, updated_at = NOW()
-           WHERE id = $1`,
-          [due.id, `Automatic activation failed validation: ${error.message}`.slice(0, 1000)],
-        )
-        await auditConfig(client, {
-          actor: null,
-          action: 'change_activation_failed',
-          definitionKey: request.definition_key,
-          featureKey: request.feature_key,
-          environment: request.environment,
-          after: { error: error.message.slice(0, 500) },
-          reason: 'Automatic activation failed; the prior valid version remains in force.',
-          requestId: randomUUID(),
-          changeRequestId: request.id,
-          severity: 'high',
-        })
+        const message = String(error.message ?? error).slice(0, 500)
+        await client.query('ROLLBACK TO SAVEPOINT config_due_change')
+        try {
+          await client.query(
+            `UPDATE config_change_requests
+             SET status = 'rejected', rejected_at = NOW(),
+                 rejection_reason = $2, updated_at = NOW()
+             WHERE id = $1`,
+            [due.id, `Automatic activation failed validation: ${message}`.slice(0, 1000)],
+          )
+          await auditConfig(client, {
+            actor: null,
+            action: 'change_activation_failed',
+            definitionKey: request.definition_key,
+            featureKey: request.feature_key,
+            environment: request.environment,
+            after: { error: message },
+            reason: 'Automatic activation failed; the prior valid version remains in force.',
+            requestId: randomUUID(),
+            changeRequestId: request.id,
+            severity: 'high',
+          })
+        } catch (recoveryError) {
+          // If even the rejection audit fails, roll back its partial work and
+          // keep processing the remaining changes.
+          console.error('Could not record a failed scheduled configuration change:', recoveryError)
+          await client.query('ROLLBACK TO SAVEPOINT config_due_change')
+        }
+        await client.query('RELEASE SAVEPOINT config_due_change')
       }
     }
 

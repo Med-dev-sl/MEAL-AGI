@@ -13,6 +13,28 @@ try {
   process.exit(1)
 }
 
+const bootstrapEmail = process.env.BOOTSTRAP_SUPERADMIN_EMAIL?.trim().toLowerCase()
+if (bootstrapEmail) {
+  try {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bootstrapEmail) || bootstrapEmail.length > 254) {
+      throw new Error('BOOTSTRAP_SUPERADMIN_EMAIL is not a valid email address.')
+    }
+    const { rows } = await pool.query(
+      "SELECT id FROM users WHERE role = 'superadmin' LIMIT 1",
+    )
+    if (rows.length === 0) {
+      await pool.query(
+        `INSERT INTO users (email, role) VALUES ($1, 'superadmin')
+         ON CONFLICT (email) DO NOTHING`,
+        [bootstrapEmail],
+      )
+      console.log('Created the initial superadmin account from BOOTSTRAP_SUPERADMIN_EMAIL.')
+    }
+  } catch (error) {
+    console.error('Could not create the bootstrap superadmin account:', error.message)
+  }
+}
+
 startConfigPropagationLoop()
 
 const app = createApp()

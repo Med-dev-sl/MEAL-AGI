@@ -316,14 +316,23 @@ Set these environment variables on the web service:
 | `SESSION_SECRET` | At least 32 random bytes, e.g. `openssl rand -hex 32` |
 | `APP_BASE_URL` | The Vercel production URL, e.g. `https://meal-agi.vercel.app` |
 | `RESEND_API_KEY` | Resend API key |
-| `RESEND_FROM_EMAIL` | A sender verified in Resend |
+| `RESEND_FROM_EMAIL` | A sender on a domain verified in Resend, e.g. `MEAL AGI <verified-sender@your-domain.org>` |
+| `BOOTSTRAP_SUPERADMIN_EMAIL` | Email for the first superadmin; created once on startup when no superadmin exists |
 
-Database migrations run automatically when the service starts. After the first
-deploy, open the Render **Shell** and create the first superadmin:
+Database migrations run automatically when the service starts. Set
+`BOOTSTRAP_SUPERADMIN_EMAIL` to the sign-in address before the first deploy, or
+open the Render **Shell** and create the first superadmin manually:
 
 ```sh
 npm run admin:create-superadmin
+# or without an interactive terminal:
+SUPERADMIN_EMAIL=you@example.org npm run admin:create-superadmin
 ```
+
+Sign-in codes are only sent for addresses that already exist in `users` or
+`platform_users`; an unknown address returns the same generic message without
+sending an email. If a known address receives nothing, confirm the Resend domain
+is verified and check Resend → Emails for a bounce or suppression.
 
 Optionally seed the three level plans:
 

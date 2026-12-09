@@ -24,6 +24,8 @@ services:
         generateValue: true
       - key: APP_BASE_URL
         sync: false
+      - key: BOOTSTRAP_SUPERADMIN_EMAIL
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: RESEND_FROM_EMAIL

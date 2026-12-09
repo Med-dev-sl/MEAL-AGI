@@ -22,6 +22,7 @@ import platformIntegrationsRouter, {
 } from './routes/platform-integrations.js'
 import platformReleasesRouter from './routes/platform-releases.js'
 import { recordRequestMetric } from './health/request-metrics.js'
+import ngoWorkspaceRouter from './routes/ngo-workspace.js'
 
 const PgStore = connectPgSimple(session)
 
@@ -82,6 +83,7 @@ export function createApp() {
   app.use('/api/v1/platform', platformIntegrationsRouter)
   app.use('/api/v1/platform', platformReleasesRouter)
   app.use('/api/v1', organizationIntegrationsRouter)
+  app.use('/api/v1/organization/workspaces', ngoWorkspaceRouter)
   app.use('/api/v1/platform', platformPlansRouter)
   app.use('/api', healthRouter)
   app.use((error, request, response, next) => {

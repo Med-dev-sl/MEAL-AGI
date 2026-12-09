@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Brand from './Brand.jsx'
+import OrganizationWorkspaceModules from './OrganizationWorkspaceModules.jsx'
 import './OrganizationWorkspace.css'
 
 const meterDefinitions = [
@@ -36,6 +37,20 @@ const statusLabels = {
   closure_scheduled: 'Closure scheduled',
   closed: 'Workspace closed',
 }
+
+const workspaceNavigation = [
+  ['overview', 'Overview', '◫'],
+  ['projects', 'Projects', '▧'],
+  ['forms', 'Forms & collection', '▤'],
+  ['submissions', 'Submissions & quality', '✓'],
+  ['indicators', 'Indicators', '◷'],
+  ['feedback', 'Feedback', '♡'],
+  ['learning', 'Learning & actions', '↗'],
+  ['reports', 'Reports', '▥'],
+  ['people', 'People & partners', '♧'],
+  ['settings', 'Organization settings', '⚙'],
+  ['audit', 'Audit history', '◷'],
+]
 
 function requestJson(path, options = {}) {
   return fetch(path, {
@@ -106,6 +121,7 @@ function OrganizationWorkspace() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(null)
   const [signingOut, setSigningOut] = useState(false)
+  const [activeModule, setActiveModule] = useState('overview')
   const selectedWorkspace = useMemo(
     () => workspaces.find((workspace) => workspace.id === selectedId) ?? workspaces[0],
     [selectedId, workspaces],
@@ -207,6 +223,8 @@ function OrganizationWorkspace() {
   }
 
   const workspace = selectedWorkspace
+  const canManageWorkspace =
+    workspace.contactType === 'owner' && account?.role === 'admin'
   const primaryColor = /^#[\da-f]{6}$/i.test(workspace.primaryColor)
     ? workspace.primaryColor
     : '#43266B'
@@ -255,12 +273,24 @@ function OrganizationWorkspace() {
             <small>{workspace.country}</small>
           </div>
         </div>
-        <p className="ngo-sidebar-label">WORKSPACE</p>
+        <p className="ngo-sidebar-label">MEAL WORKSPACE</p>
         <nav aria-label="Workspace navigation" className="ngo-nav">
-          <a className="is-active" href="#overview"><span>◫</span> Overview</a>
-          <a href="#organization"><span>◎</span> Organization</a>
-          <a href="#usage"><span>▤</span> Plan &amp; usage</a>
-          <a href="#tools"><span>✳</span> MEAL tools</a>
+          {workspaceNavigation
+            .filter(([id]) =>
+              !['settings', 'audit'].includes(id) ||
+              canManageWorkspace,
+            )
+            .map(([id, label, icon]) => (
+              <button
+                aria-current={activeModule === id ? 'page' : undefined}
+                className={activeModule === id ? 'is-active' : ''}
+                key={id}
+                onClick={() => setActiveModule(id)}
+                type="button"
+              >
+                <span aria-hidden="true">{icon}</span>{label}
+              </button>
+            ))}
           {workspace.contactType === 'owner' && hasAiEntitlement && (
             <a href="/organization/ai-assistant"><span>✦</span> AI assistant</a>
           )}
@@ -285,7 +315,9 @@ function OrganizationWorkspace() {
 
       <main className="ngo-main">
         <header className="ngo-topbar">
-          <div className="ngo-breadcrumb">MEAL AGI <span>/</span> Workspace</div>
+          <div className="ngo-breadcrumb">
+            MEAL AGI <span>/</span> {workspaceNavigation.find(([id]) => id === activeModule)?.[1] ?? 'Workspace'}
+          </div>
           <div className="ngo-account">
             <span className="ngo-avatar" aria-hidden="true">
               {(account?.displayName ?? account?.email ?? 'U').charAt(0).toUpperCase()}
@@ -315,6 +347,16 @@ function OrganizationWorkspace() {
         </header>
 
         <div className="ngo-content">
+          {activeModule !== 'overview' ? (
+            <OrganizationWorkspaceModules
+              canManage={canManageWorkspace}
+              key={activeModule}
+              onWorkspaceChange={loadWorkspace}
+              section={activeModule}
+              workspace={workspace}
+            />
+          ) : (
+            <>
           {error && (
             <p className="ngo-inline-error" role="alert">
               Workspace refresh failed: {error.message}
@@ -590,6 +632,8 @@ function OrganizationWorkspace() {
                 : 'Usage reporting has not been connected'}
             </span>
           </footer>
+            </>
+          )}
         </div>
       </main>
     </div>

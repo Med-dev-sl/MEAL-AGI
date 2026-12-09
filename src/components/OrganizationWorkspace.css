@@ -110,23 +110,32 @@
 .ngo-nav {
   display: grid;
   gap: 5px;
+  max-height: calc(100vh - 330px);
+  overflow-y: auto;
 }
 
-.ngo-nav a {
+.ngo-nav a,
+.ngo-nav button {
   display: flex;
   align-items: center;
   gap: 11px;
   min-height: 42px;
   padding: 0 12px;
   border-radius: 8px;
+  border: 0;
+  background: transparent;
   color: #716b7a;
   font-size: 12px;
   font-weight: 600;
+  font-family: inherit;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
   transition: background 140ms ease, color 140ms ease;
 }
 
-.ngo-nav a > span {
+.ngo-nav a > span,
+.ngo-nav button > span {
   width: 18px;
   color: #8d799f;
   font-size: 17px;
@@ -134,12 +143,15 @@
 }
 
 .ngo-nav a:hover,
-.ngo-nav a.is-active {
+.ngo-nav button:hover,
+.ngo-nav a.is-active,
+.ngo-nav button.is-active {
   background: color-mix(in srgb, var(--ngo-primary) 9%, white);
   color: var(--ngo-ink);
 }
 
-.ngo-nav a.is-active {
+.ngo-nav a.is-active,
+.ngo-nav button.is-active {
   font-weight: 750;
   box-shadow: inset 3px 0 var(--ngo-primary);
 }
@@ -1077,7 +1089,15 @@
     font-size: 9px;
   }
 
-  .ngo-nav a > span {
+  .ngo-nav button {
+    flex: 0 0 auto;
+    min-height: 35px;
+    padding: 0 9px;
+    font-size: 9px;
+  }
+
+  .ngo-nav a > span,
+  .ngo-nav button > span {
     width: auto;
     font-size: 13px;
   }

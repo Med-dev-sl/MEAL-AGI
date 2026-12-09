@@ -1,0 +1,919 @@
+import { useEffect, useState } from 'react'
+import './OrganizationWorkspaceModules.css'
+
+const moduleInfo = {
+  projects: {
+    title: 'Projects',
+    description: 'Manage project plans, locations, leads, and delivery dates.',
+  },
+  forms: {
+    title: 'Forms and data collection',
+    description: 'Design, publish, and version online data-collection forms.',
+  },
+  submissions: {
+    title: 'Submissions and data quality',
+    description: 'Review form responses and track data-quality checks.',
+  },
+  indicators: {
+    title: 'Indicators',
+    description: 'Track indicator baselines, targets, current values, and status.',
+  },
+  feedback: {
+    title: 'Feedback',
+    description: 'Record confidential feedback and follow its resolution.',
+  },
+  learning: {
+    title: 'Learning reviews and actions',
+    description: 'Capture learning reviews and track follow-up actions.',
+  },
+  people: {
+    title: 'People and partners',
+    description: 'Maintain the organization directory and partner register.',
+  },
+  reports: {
+    title: 'Reports',
+    description: 'Review workspace activity and download plan-authorized CSV summaries.',
+  },
+  settings: {
+    title: 'Organization settings',
+    description: 'Manage your organization profile and brand colors.',
+  },
+  audit: {
+    title: 'Audit history',
+    description: 'Review changes made in this organization workspace.',
+  },
+}
+
+const statusChoices = {
+  projects: ['draft', 'active', 'on_hold', 'completed', 'archived'],
+  forms: ['draft', 'published', 'archived'],
+  indicators: ['on_track', 'at_risk', 'off_track', 'archived'],
+  feedback: ['open', 'in_review', 'resolved', 'archived'],
+  learning_reviews: ['planned', 'completed', 'archived'],
+  actions: ['open', 'in_progress', 'blocked', 'completed', 'archived'],
+  people: ['active', 'inactive', 'archived'],
+  partners: ['active', 'inactive', 'archived'],
+}
+
+const textFields = {
+  projects: [
+    ['description', 'Description', 'textarea'],
+    ['location', 'Location or region', 'text'],
+    ['lead', 'Project lead', 'text'],
+    ['sector', 'Sector', 'text'],
+    ['startDate', 'Start date', 'date'],
+    ['endDate', 'End date', 'date'],
+  ],
+  forms: [
+    ['description', 'Description', 'textarea'],
+    ['projectId', 'Project', 'project'],
+  ],
+  indicators: [
+    ['definition', 'Definition', 'textarea'],
+    ['projectId', 'Project', 'project'],
+    ['unit', 'Measurement unit', 'text'],
+    ['baseline', 'Baseline', 'number'],
+    ['target', 'Target', 'number'],
+    ['frequency', 'Reporting frequency', 'text'],
+    ['currentValue', 'Current value', 'number'],
+    ['lastMeasuredOn', 'Last measured date', 'date'],
+  ],
+  feedback: [
+    ['category', 'Category', 'choice', ['suggestion', 'complaint', 'question', 'safeguarding', 'other']],
+    ['projectId', 'Project', 'project'],
+    ['message', 'Feedback', 'textarea'],
+    ['confidential', 'Confidential feedback', 'checkbox'],
+  ],
+  learning_reviews: [
+    ['projectId', 'Project', 'project'],
+    ['reviewedOn', 'Review date', 'date'],
+    ['summary', 'Learning summary', 'textarea'],
+    ['participants', 'Participants', 'textarea'],
+  ],
+  actions: [
+    ['description', 'Description', 'textarea'],
+    ['projectId', 'Project', 'project'],
+    ['reviewId', 'Learning review', 'review'],
+    ['assignee', 'Assignee', 'text'],
+    ['dueDate', 'Due date', 'date'],
+    ['priority', 'Priority', 'choice', ['low', 'normal', 'high', 'urgent']],
+  ],
+  people: [
+    ['email', 'Email', 'email'],
+    ['role', 'Role or responsibility', 'text'],
+    ['phone', 'Phone', 'text'],
+    ['team', 'Team', 'text'],
+  ],
+  partners: [
+    ['partnerType', 'Partner type', 'text'],
+    ['contactName', 'Contact name', 'text'],
+    ['email', 'Contact email', 'email'],
+    ['phone', 'Phone', 'text'],
+    ['relationship', 'Relationship or agreement notes', 'textarea'],
+  ],
+}
+
+function basePath(organizationId) {
+  return `/api/v1/organization/workspaces/${encodeURIComponent(organizationId)}`
+}
+
+async function requestJson(path, options = {}) {
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...options,
+  })
+  const result = await response.json()
+  if (!response.ok) throw new Error(result.error ?? 'Could not complete the workspace request.')
+  return result
+}
+
+async function csrfToken() {
+  const result = await requestJson('/api/auth/csrf')
+  return result.csrfToken
+}
+
+function labelize(value) {
+  return String(value ?? '').replaceAll('_', ' ')
+}
+
+function emptyDetails(resourceType) {
+  return resourceType === 'forms'
+    ? {
+        description: '',
+        projectId: '',
+        fields: [{ key: 'question_1', label: '', type: 'short_text', required: true, options: [] }],
+      }
+    : resourceType === 'feedback'
+      ? { category: 'other', projectId: '', message: '', confidential: true }
+      : {}
+}
+
+function WorkspaceModulePage({
+  section,
+  workspace,
+  canManage,
+  onWorkspaceChange,
+}) {
+  const [subtab, setSubtab] = useState(section === 'learning' ? 'learning_reviews' : 'people')
+  const [records, setRecords] = useState([])
+  const [projects, setProjects] = useState([])
+  const [forms, setForms] = useState([])
+  const [reportCounts, setReportCounts] = useState({})
+  const [settings, setSettings] = useState(null)
+  const [contacts, setContacts] = useState([])
+  const [auditEvents, setAuditEvents] = useState([])
+  const [editing, setEditing] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const selectedResource =
+    section === 'learning'
+      ? subtab
+      : section === 'people'
+        ? subtab
+        : section
+  const path = basePath(workspace.id)
+
+  async function loadRecords(resourceType = selectedResource) {
+    const result = await requestJson(`${path}/records/${resourceType}`)
+    setRecords(result.records)
+  }
+
+  useEffect(() => {
+    let active = true
+    async function load() {
+      setLoading(true)
+      setError('')
+      try {
+        if (['projects', 'forms', 'submissions', 'indicators', 'feedback', 'learning', 'people'].includes(section)) {
+          const resourceType =
+            section === 'learning'
+              ? subtab
+              : section === 'people'
+                ? subtab
+                : section
+          const result = await requestJson(`${path}/records/${resourceType}`)
+          if (active) setRecords(result.records)
+          if (
+            ['forms', 'submissions', 'indicators', 'feedback', 'learning'].includes(section)
+          ) {
+            const projectResult = await requestJson(`${path}/records/projects`)
+            if (active) setProjects(projectResult.records)
+          }
+          if (section === 'submissions') {
+            const formsResult = await requestJson(`${path}/records/forms`)
+            if (active) setForms(formsResult.records.filter((record) => record.status === 'published'))
+          }
+          if (section === 'learning' && subtab === 'actions') {
+            const reviewResult = await requestJson(`${path}/records/learning_reviews`)
+            if (active) setForms(reviewResult.records)
+          }
+        } else if (section === 'reports') {
+          const result = await requestJson(`${path}/reports/summary`)
+          if (active) setReportCounts(result.counts)
+        } else if (section === 'settings') {
+          const result = await requestJson(`${path}/settings`)
+          if (active) {
+            setSettings(result.settings)
+            setContacts(result.contacts)
+          }
+        } else if (section === 'audit') {
+          const result = await requestJson(`${path}/audit`)
+          if (active) setAuditEvents(result.events)
+        }
+      } catch (loadError) {
+        if (active) setError(loadError.message)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [section, subtab, workspace.id])
+
+  async function saveRecord(resourceType, payload, record) {
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const token = await csrfToken()
+      const response = await requestJson(
+        `${path}/records/${resourceType}${record ? `/${encodeURIComponent(record.id)}` : ''}`,
+        {
+          method: record ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+          body: JSON.stringify(payload),
+        },
+      )
+      setEditing(null)
+      setNotice(record ? 'Changes saved.' : 'Record created.')
+      await loadRecords(resourceType)
+      if (section === 'reports') {
+        const summary = await requestJson(`${path}/reports/summary`)
+        setReportCounts(summary.counts)
+      }
+      return response.record
+    } catch (saveError) {
+      setError(saveError.message)
+      return null
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveSettings(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const data = new FormData(event.currentTarget)
+    const payload = Object.fromEntries(data.entries())
+    try {
+      const token = await csrfToken()
+      const result = await requestJson(`${path}/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        body: JSON.stringify(payload),
+      })
+      setSettings((current) => ({ ...current, ...result.settings }))
+      setNotice('Organization settings saved.')
+      onWorkspaceChange()
+    } catch (saveError) {
+      setError(saveError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const title = moduleInfo[section]?.title ?? 'Workspace'
+  const description = moduleInfo[section]?.description ?? ''
+  if (loading) {
+    return <section className="ngo-module-page"><p role="status">Loading {title.toLowerCase()}…</p></section>
+  }
+
+  if (section === 'settings') {
+    return (
+      <section aria-labelledby="ngo-module-title" className="ngo-module-page">
+        <ModuleHeader title={title} description={description} />
+        {error && <p className="ngo-inline-error" role="alert">{error}</p>}
+        {notice && <p className="ngo-module-notice" role="status">{notice}</p>}
+        {settings && (
+          <div className="ngo-module-grid">
+            <form className="ngo-module-card ngo-module-form" onSubmit={saveSettings}>
+              <h2>Organization profile</h2>
+              <label>Display name<input maxLength="120" name="displayName" required defaultValue={settings.displayName} /></label>
+              <label>Legal name<input maxLength="160" name="legalName" defaultValue={settings.legalName ?? ''} /></label>
+              <label>Country or operating region<input maxLength="100" name="country" required defaultValue={settings.country} /></label>
+              <label>Primary color<input name="primaryColor" pattern="^#[0-9A-Fa-f]{6}$" required defaultValue={settings.primaryColor} /></label>
+              <label>Accent color<input name="accentColor" pattern="^#[0-9A-Fa-f]{6}$" required defaultValue={settings.accentColor} /></label>
+              {settings.hasLogo && (
+                <div className="ngo-settings-logo">
+                  <span>Current organization logo</span>
+                  <img
+                    alt={`${settings.displayName} logo`}
+                    src={`/api/v1/organization/workspace/${encodeURIComponent(workspace.id)}/logo`}
+                  />
+                </div>
+              )}
+              {canManage ? (
+                <button className="ngo-module-primary" disabled={saving} type="submit">
+                  {saving ? 'Saving…' : 'Save settings'}
+                </button>
+              ) : (
+                <p className="ngo-module-muted">Only the workspace owner can update organization settings.</p>
+              )}
+            </form>
+            <section className="ngo-module-card">
+              <h2>Organization contacts</h2>
+              <ul className="ngo-module-contact-list">
+                {contacts.map((contact) => (
+                  <li key={contact.type}>
+                    <strong>{contact.name}</strong>
+                    <span>{labelize(contact.type)} · {contact.email}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="ngo-module-muted">Contact details and logo changes are managed by your platform administrator.</p>
+            </section>
+          </div>
+        )}
+      </section>
+    )
+  }
+
+  if (section === 'audit') {
+    return (
+      <section aria-labelledby="ngo-module-title" className="ngo-module-page">
+        <ModuleHeader title={title} description={description} />
+        {error && <p className="ngo-inline-error" role="alert">{error}</p>}
+        <div className="ngo-module-card">
+          {auditEvents.length ? (
+            <ol className="ngo-audit-list">
+              {auditEvents.map((event, index) => (
+                <li key={`${event.occurredAt}-${index}`}>
+                  <div><strong>{event.summary}</strong><span>{event.resourceType}</span></div>
+                  <small>{event.actorEmail} · {new Date(event.occurredAt).toLocaleString()}</small>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="ngo-module-muted">No audit activity has been recorded yet.</p>}
+        </div>
+      </section>
+    )
+  }
+
+  if (section === 'reports') {
+    const reportItems = [
+      ['Projects', countFor(reportCounts, 'projects')],
+      ['Forms', countFor(reportCounts, 'forms')],
+      ['Submissions', countFor(reportCounts, 'submissions')],
+      ['Indicators', countFor(reportCounts, 'indicators')],
+      ['Open feedback', countFor(reportCounts, 'feedback', ['open', 'in_review'])],
+      ['Open actions', countFor(reportCounts, 'actions', ['open', 'in_progress', 'blocked'])],
+    ]
+    const canExport =
+      canManage && workspace.entitlements?.advanced_exports === true
+    return (
+      <section aria-labelledby="ngo-module-title" className="ngo-module-page">
+        <ModuleHeader title={title} description={description} />
+        {error && <p className="ngo-inline-error" role="alert">{error}</p>}
+        <div className="ngo-report-grid">
+          {reportItems.map(([label, count]) => (
+            <article className="ngo-module-card ngo-report-card" key={label}>
+              <span>{label}</span><strong>{count}</strong>
+            </article>
+          ))}
+        </div>
+        <section className="ngo-module-card ngo-report-exports">
+          <h2>Download summary CSV</h2>
+          {canExport ? (
+            <div className="ngo-module-toolbar">
+              {['projects', 'submissions', 'indicators', 'feedback', 'actions'].map((type) => (
+                <a className="ngo-module-secondary" href={`${path}/reports/export?type=${type}`} key={type}>
+                  Export {labelize(type)}
+                </a>
+              ))}
+            </div>
+          ) : (
+            <p className="ngo-module-muted">
+              {canManage
+                ? 'CSV exports are available on plans that include advanced exports.'
+                : 'Only the workspace owner can download reports.'}
+            </p>
+          )}
+        </section>
+      </section>
+    )
+  }
+
+  const tabs = section === 'people'
+    ? [['people', 'People'], ['partners', 'Partners']]
+    : section === 'learning'
+      ? [['learning_reviews', 'Learning reviews'], ['actions', 'Actions']]
+      : []
+  const resourceType = selectedResource
+  const recordsForCurrent = records
+  const createAllowed =
+    canManage ||
+    (resourceType === 'submissions' && forms.length > 0) ||
+    resourceType === 'feedback'
+  const showSubmissionForm = resourceType === 'submissions' && editing?.kind === 'submission'
+  const editingRecord = editing?.kind === 'record' ? editing.record : null
+
+  return (
+    <section aria-labelledby="ngo-module-title" className="ngo-module-page">
+      <ModuleHeader
+        title={title}
+        description={description}
+        action={
+          createAllowed && !editing
+            ? <button className="ngo-module-primary" onClick={() => setEditing({ kind: resourceType === 'submissions' ? 'submission' : 'record', record: null })} type="button">+ Add {resourceLabel(resourceType)}</button>
+            : null
+        }
+      />
+      {tabs.length > 0 && (
+        <div aria-label={`${title} sections`} className="ngo-module-tabs">
+          {tabs.map(([value, label]) => (
+            <button
+              aria-pressed={subtab === value}
+              className={subtab === value ? 'is-selected' : ''}
+              key={value}
+              onClick={() => {
+                setSubtab(value)
+                setEditing(null)
+              }}
+              type="button"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <p className="ngo-inline-error" role="alert">{error}</p>}
+      {notice && <p className="ngo-module-notice" role="status">{notice}</p>}
+      {showSubmissionForm ? (
+          <SubmissionCapture
+            forms={forms}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={(payload) => saveRecord('submissions', payload, null)}
+          />
+      ) : editing?.kind === 'record' ? (
+          <WorkspaceRecordForm
+            projects={projects}
+            reviews={forms}
+            record={editingRecord}
+            resourceType={resourceType}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={(payload) => saveRecord(resourceType, payload, editingRecord)}
+          />
+      ) : null}
+      {!editing && (
+        <RecordList
+          canManage={canManage}
+          records={recordsForCurrent}
+          resourceType={resourceType}
+          onEdit={(record) => {
+            setEditing({ kind: 'record', record })
+            setError('')
+            setNotice('')
+          }}
+          onReview={(record) => {
+            setEditing({ kind: 'review', record })
+            setError('')
+            setNotice('')
+          }}
+        />
+      )}
+      {editing?.kind === 'review' && (
+        <SubmissionReview
+          record={editing.record}
+          saving={saving}
+          onCancel={() => setEditing(null)}
+          onSave={(payload) => saveRecord('submissions', payload, editing.record)}
+        />
+      )}
+      {!canManage && !['feedback', 'submissions'].includes(resourceType) && (
+        <p className="ngo-module-muted">This section is read-only for your workspace role.</p>
+      )}
+      {section === 'reports' && !canManage && (
+        <p className="ngo-module-muted">Exports are only available to the workspace owner.</p>
+      )}
+      {section === 'settings' && !canManage && (
+        <p className="ngo-module-muted">Settings are only available to the workspace owner.</p>
+      )}
+      {section === 'audit' && !canManage && (
+        <p className="ngo-module-muted">Audit history is only available to the workspace owner.</p>
+      )}
+    </section>
+  )
+}
+
+function countFor(counts, type, statuses = null) {
+  return Object.entries(counts)
+    .filter(([key]) => {
+      const [resourceType, status] = key.split('.')
+      return resourceType === type && (!statuses || statuses.includes(status))
+    })
+    .reduce((sum, [, count]) => sum + count, 0)
+}
+
+function resourceLabel(resourceType) {
+  return ({
+    projects: 'project',
+    forms: 'form',
+    submissions: 'submission',
+    indicators: 'indicator',
+    feedback: 'feedback item',
+    learning_reviews: 'learning review',
+    actions: 'action',
+    people: 'person',
+    partners: 'partner',
+  })[resourceType] ?? 'record'
+}
+
+function ModuleHeader({ title, description, action }) {
+  return (
+    <header className="ngo-module-header">
+      <div>
+        <p className="ngo-eyebrow">ORGANIZATION WORKSPACE</p>
+        <h1 id="ngo-module-title">{title}</h1>
+        <p>{description}</p>
+      </div>
+      {action}
+    </header>
+  )
+}
+
+function WorkspaceRecordForm({
+  resourceType,
+  record,
+  projects,
+  reviews,
+  saving,
+  onCancel,
+  onSave,
+}) {
+  const [title, setTitle] = useState(record?.title ?? '')
+  const [status, setStatus] = useState(record?.status ?? statusChoices[resourceType]?.[0] ?? 'active')
+  const [details, setDetails] = useState(() => ({
+    ...emptyDetails(resourceType),
+    ...(record?.details ?? {}),
+  }))
+  const definition = textFields[resourceType] ?? []
+  const titleLabel = resourceType === 'people' ? 'Full name' : resourceType === 'partners' ? 'Partner name' : resourceType === 'indicators' ? 'Indicator name' : resourceType === 'forms' ? 'Form name' : resourceType === 'learning_reviews' ? 'Review title' : resourceType === 'actions' ? 'Action title' : resourceType === 'feedback' ? 'Subject' : 'Project name'
+
+  function updateDetail(key, value) {
+    setDetails((current) => ({ ...current, [key]: value }))
+  }
+
+  function updateFormField(index, key, value) {
+    setDetails((current) => ({
+      ...current,
+      fields: current.fields.map((field, fieldIndex) =>
+        fieldIndex === index
+          ? {
+              ...field,
+              [key]: value,
+              ...(key === 'label'
+                ? { key: value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || `question_${index + 1}` }
+                : {}),
+            }
+          : field,
+      ),
+    }))
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    const recordDetails = { ...details }
+    delete recordDetails.schemaVersion
+    const payload = { title, status, details: recordDetails }
+    onSave(payload)
+  }
+
+  return (
+    <form className="ngo-module-card ngo-module-form" onSubmit={submit}>
+      <h2>{record ? `Edit ${resourceLabel(resourceType)}` : `New ${resourceLabel(resourceType)}`}</h2>
+      <label>{titleLabel}<input maxLength="160" onChange={(event) => setTitle(event.target.value)} required value={title} /></label>
+      {resourceType !== 'submissions' && (
+        <label>Status
+          <select onChange={(event) => setStatus(event.target.value)} value={status}>
+            {(statusChoices[resourceType] ?? []).map((value) => <option key={value} value={value}>{labelize(value)}</option>)}
+          </select>
+        </label>
+      )}
+      {definition.map(([key, label, type, choices]) => (
+        <WorkspaceField
+          choices={choices}
+          details={details}
+          key={key}
+          label={label}
+          name={key}
+          onChange={updateDetail}
+          projects={projects}
+          reviews={reviews}
+          type={type}
+        />
+      ))}
+      {resourceType === 'forms' && (
+        <FormQuestions
+          fields={details.fields}
+          onChange={setDetails}
+          onFieldChange={updateFormField}
+        />
+      )}
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving} type="submit">{saving ? 'Saving…' : 'Save'}</button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function WorkspaceField({ name, label, type, details, onChange, projects, reviews, choices }) {
+  const value = details[name]
+  if (type === 'project' || type === 'review') {
+    const options = type === 'project' ? projects : reviews
+    return (
+      <label>{label}
+        <select onChange={(event) => onChange(name, event.target.value)} value={value ?? ''}>
+          <option value="">Not linked</option>
+          {options.map((record) => <option key={record.id} value={record.id}>{record.title}</option>)}
+        </select>
+      </label>
+    )
+  }
+  if (type === 'checkbox') {
+    return (
+      <label className="ngo-module-checkbox">
+        <input checked={value === true} onChange={(event) => onChange(name, event.target.checked)} type="checkbox" />
+        {label}
+      </label>
+    )
+  }
+  if (type === 'textarea') {
+    return <label>{label}<textarea maxLength={name === 'message' ? 5000 : 5000} onChange={(event) => onChange(name, event.target.value)} rows="4" value={value ?? ''} /></label>
+  }
+  if (type === 'choice') {
+    return (
+      <label>{label}
+        <select onChange={(event) => onChange(name, event.target.value)} value={value ?? choices[0]}>
+          {choices.map((choice) => <option key={choice} value={choice}>{labelize(choice)}</option>)}
+        </select>
+      </label>
+    )
+  }
+  return (
+    <label>{label}
+      <input
+        maxLength={type === 'email' ? 254 : undefined}
+        onChange={(event) => onChange(name, type === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)}
+        required={name === 'unit' || name === 'email'}
+        type={type}
+        value={value ?? ''}
+      />
+    </label>
+  )
+}
+
+function FormQuestions({ fields, onChange, onFieldChange }) {
+  function addField() {
+    onChange((current) => ({
+      ...current,
+      fields: [
+        ...current.fields,
+        {
+          key: `question_${current.fields.length + 1}`,
+          label: '',
+          type: 'short_text',
+          required: false,
+          options: [],
+        },
+      ],
+    }))
+  }
+
+  function removeField(index) {
+    onChange((current) => ({
+      ...current,
+      fields: current.fields.filter((_, fieldIndex) => fieldIndex !== index),
+    }))
+  }
+
+  return (
+    <fieldset className="ngo-form-questions">
+      <legend>Form questions</legend>
+      {fields.map((field, index) => (
+        <div className="ngo-form-question" key={`${index}-${field.key}`}>
+          <label>Question label
+            <input onChange={(event) => onFieldChange(index, 'label', event.target.value)} required value={field.label} />
+          </label>
+          <label>Answer type
+            <select
+              onChange={(event) => onFieldChange(index, 'type', event.target.value)}
+              value={field.type}
+            >
+              <option value="short_text">Short text</option>
+              <option value="long_text">Long text</option>
+              <option value="number">Number</option>
+              <option value="date">Date</option>
+              <option value="single_select">Single choice</option>
+              <option value="yes_no">Yes / No</option>
+            </select>
+          </label>
+          {field.type === 'single_select' && (
+            <label>Options (one per line)
+              <textarea
+                onChange={(event) => onFieldChange(index, 'options', event.target.value.split('\n').map((option) => option.trim()).filter(Boolean))}
+                rows="3"
+                value={(field.options ?? []).join('\n')}
+              />
+            </label>
+          )}
+          <label className="ngo-module-checkbox">
+            <input checked={field.required} onChange={(event) => onFieldChange(index, 'required', event.target.checked)} type="checkbox" />
+            Required
+          </label>
+          <button className="ngo-module-secondary" disabled={fields.length <= 1} onClick={() => removeField(index)} type="button">Remove question</button>
+        </div>
+      ))}
+      <button className="ngo-module-secondary" onClick={addField} type="button">+ Add question</button>
+    </fieldset>
+  )
+}
+
+function SubmissionCapture({ forms, saving, onCancel, onSave }) {
+  const [formId, setFormId] = useState(forms[0]?.id ?? '')
+  const [answers, setAnswers] = useState({})
+  const activeFormId = formId || forms[0]?.id || ''
+  const form = forms.find((item) => item.id === activeFormId)
+
+  function setAnswer(key, value) {
+    setAnswers((current) => ({ ...current, [key]: value }))
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    onSave({ formId, answers })
+  }
+
+  if (!forms.length) {
+    return (
+      <div className="ngo-module-card ngo-module-empty">
+        <strong>No published forms</strong>
+        <span>Ask the workspace owner to publish a form before submitting data.</span>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Close</button>
+      </div>
+    )
+  }
+  return (
+    <form className="ngo-module-card ngo-module-form" onSubmit={submit}>
+      <h2>New submission</h2>
+      <label>Published form
+        <select onChange={(event) => { setFormId(event.target.value); setAnswers({}) }} required value={activeFormId}>
+          {forms.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select>
+      </label>
+      {form?.details.fields.map((field) => (
+        <SubmissionField field={field} key={field.key} onChange={setAnswer} value={answers[field.key]} />
+      ))}
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving || !form} type="submit">{saving ? 'Submitting…' : 'Submit response'}</button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function SubmissionField({ field, value, onChange }) {
+  if (field.type === 'long_text') {
+    return <label>{field.label}<textarea onChange={(event) => onChange(field.key, event.target.value)} required={field.required} rows="4" value={value ?? ''} /></label>
+  }
+  if (field.type === 'single_select') {
+    return (
+      <label>{field.label}
+        <select onChange={(event) => onChange(field.key, event.target.value)} required={field.required} value={value ?? ''}>
+          <option value="">Choose…</option>
+          {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      </label>
+    )
+  }
+  if (field.type === 'yes_no') {
+    return (
+      <label>{field.label}
+        <select onChange={(event) => onChange(field.key, event.target.value === '' ? '' : event.target.value === 'true')} required={field.required} value={value === undefined ? '' : String(value)}>
+          <option value="">Choose…</option><option value="true">Yes</option><option value="false">No</option>
+        </select>
+      </label>
+    )
+  }
+  return (
+    <label>{field.label}
+      <input
+        onChange={(event) => onChange(field.key, field.type === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)}
+        required={field.required}
+        type={field.type === 'short_text' ? 'text' : field.type}
+        value={value ?? ''}
+      />
+    </label>
+  )
+}
+
+function SubmissionReview({ record, saving, onCancel, onSave }) {
+  const [status, setStatus] = useState(record.status)
+  const [qualityNote, setQualityNote] = useState(record.details.qualityNote ?? '')
+  return (
+    <form className="ngo-module-card ngo-module-form" onSubmit={(event) => {
+      event.preventDefault()
+      onSave({ status, qualityNote })
+    }}>
+      <h2>Review submission</h2>
+      <p className="ngo-module-muted">{record.details.formTitle} · {Object.keys(record.details.answers ?? {}).length} response(s)</p>
+      <dl className="ngo-submission-answers">
+        {record.details.fieldSnapshot.map((field) => (
+          <div key={field.key}>
+            <dt>{field.label}</dt>
+            <dd>{String(record.details.answers[field.key] ?? '—')}</dd>
+          </div>
+        ))}
+      </dl>
+      <label>Data quality status
+        <select onChange={(event) => setStatus(event.target.value)} value={status}>
+          <option value="needs_review">Needs review</option>
+          <option value="reviewed">Reviewed</option>
+          <option value="flagged">Flagged</option>
+        </select>
+      </label>
+      <label>Quality note<textarea maxLength="2000" onChange={(event) => setQualityNote(event.target.value)} rows="3" value={qualityNote} /></label>
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving} type="submit">{saving ? 'Saving…' : 'Save review'}</button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function RecordList({ resourceType, records, canManage, onEdit, onReview }) {
+  if (!records.length) {
+    return <div className="ngo-module-card ngo-module-empty"><strong>No {resourceLabel(resourceType)} records yet</strong><span>Create the first record to get started.</span></div>
+  }
+  return (
+    <div className="ngo-module-record-list">
+      {records.map((record) => (
+        <article className="ngo-module-record" key={record.id}>
+          <div className="ngo-module-record-main">
+            <div>
+              <h2>{record.title}</h2>
+              <span className={`ngo-module-status is-${record.status}`}>{labelize(record.status)}</span>
+            </div>
+            <p>{recordSummary(resourceType, record.details)}</p>
+            <small>Updated {new Date(record.updatedAt).toLocaleString()}</small>
+          </div>
+          {canManage && (
+            <div className="ngo-module-record-actions">
+              {resourceType === 'submissions' ? (
+                <button className="ngo-module-secondary" onClick={() => onReview(record)} type="button">Review</button>
+              ) : (
+                <button className="ngo-module-secondary" onClick={() => onEdit(record)} type="button">Edit</button>
+              )}
+            </div>
+          )}
+        </article>
+      ))}
+    </div>
+  )
+}
+
+function recordSummary(resourceType, details) {
+  switch (resourceType) {
+    case 'projects':
+      return [details.location, details.sector, details.lead].filter(Boolean).join(' · ') || details.description || 'No project details added.'
+    case 'forms':
+      return `${details.fields?.length ?? 0} question(s) · ${details.description || 'No description'}`
+    case 'submissions':
+      return `${details.formTitle} · ${Object.keys(details.answers ?? {}).length} answer(s)${details.qualityNote ? ` · ${details.qualityNote}` : ''}`
+    case 'indicators':
+      return `${details.currentValue ?? 'Not measured'} / ${details.target ?? 'No target'} ${details.unit ?? ''}`.trim()
+    case 'feedback':
+      return `${labelize(details.category)} · ${details.confidential ? 'Confidential' : 'Standard'}`
+    case 'learning_reviews':
+      return [details.reviewedOn, details.summary].filter(Boolean).join(' · ') || 'No review summary added.'
+    case 'actions':
+      return [details.assignee, details.dueDate, labelize(details.priority)].filter(Boolean).join(' · ')
+    case 'people':
+      return [details.email, details.team, details.role].filter(Boolean).join(' · ')
+    case 'partners':
+      return [details.partnerType, details.contactName, details.email].filter(Boolean).join(' · ')
+    default:
+      return ''
+  }
+}
+
+export default WorkspaceModulePage

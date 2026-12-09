@@ -1,0 +1,356 @@
+.feature-release-controls {
+  --release-ink: #342d40;
+  --release-muted: #777285;
+  --release-line: #e8e4ed;
+  color: var(--release-ink);
+}
+
+.release-module-heading,
+.release-panel-heading,
+.release-record-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.release-module-heading {
+  margin-bottom: 20px;
+}
+
+.release-module-heading h1 {
+  margin: 0 0 8px;
+  font-size: clamp(24px, 3vw, 34px);
+}
+
+.release-module-heading p:not(.admin-eyebrow),
+.release-panel-heading p,
+.release-panel > p {
+  max-width: 72ch;
+  color: var(--release-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.release-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 16px;
+  padding: 4px;
+  border: 1px solid var(--release-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.release-tabs button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #6d657b;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.release-tabs button:hover {
+  background: #f5f1f9;
+}
+
+.release-tabs button.is-active {
+  background: #43266b;
+  color: #fff;
+}
+
+.release-panel {
+  margin-bottom: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--release-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 26px rgba(48, 32, 68, 0.035);
+}
+
+.release-panel h2 {
+  margin: 0 0 5px;
+  font-size: 15px;
+}
+
+.release-panel-heading {
+  margin-bottom: 14px;
+}
+
+.release-panel-heading p {
+  margin: 0;
+}
+
+.release-count,
+.release-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border: 1px solid #e6deee;
+  border-radius: 999px;
+  background: #f6f1fa;
+  color: #624984;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.release-status-pill.is-active {
+  border-color: #cce8d5;
+  background: #edf8f0;
+  color: #287044;
+}
+
+.release-status-pill.is-paused {
+  border-color: #f0dfc8;
+  background: #fff6e9;
+  color: #8c642b;
+}
+
+.release-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.release-form-grid > label {
+  display: grid;
+  gap: 5px;
+  color: #615a6e;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.release-form-grid input:not([type='checkbox']),
+.release-form-grid select,
+.release-form-grid textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #ded9e6;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--release-ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.release-form-grid textarea {
+  resize: vertical;
+}
+
+.release-form-grid input:focus,
+.release-form-grid select:focus,
+.release-form-grid textarea:focus {
+  outline: 3px solid rgba(112, 78, 151, 0.18);
+  border-color: #8d6eb0;
+}
+
+.release-form-wide {
+  grid-column: 1 / -1;
+}
+
+.release-client-fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #e5e0eb;
+  border-radius: 8px;
+  color: #615a6e;
+  font-size: 11px;
+}
+
+.release-client-fieldset legend {
+  padding: 0 4px;
+  font-weight: 650;
+}
+
+.release-client-fieldset label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.release-catalogue-grid,
+.release-record-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.release-catalogue-grid article,
+.release-record {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid #ebe7f0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.release-record-heading {
+  align-items: center;
+}
+
+.release-record-heading > div {
+  display: grid;
+  gap: 4px;
+}
+
+.release-record-heading code,
+.release-catalogue-grid code {
+  color: #756d81;
+  font-size: 10px;
+}
+
+.release-catalogue-grid p {
+  color: #706a7b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.release-catalogue-grid dl,
+.release-record dl {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.release-catalogue-grid dl > div,
+.release-record dl > div {
+  display: grid;
+  grid-template-columns: minmax(76px, 0.55fr) 1fr;
+  gap: 8px;
+  font-size: 10px;
+}
+
+.release-catalogue-grid dt,
+.release-record dt {
+  color: #80798b;
+}
+
+.release-catalogue-grid dd,
+.release-record dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #4a4356;
+}
+
+.release-feature-create {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #e7e1ed;
+  border-radius: 10px;
+  background: #fbf9fd;
+}
+
+.release-feature-create summary {
+  color: #49365e;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.release-feature-create[open] summary {
+  margin-bottom: 8px;
+}
+
+.release-dependencies {
+  padding-top: 8px;
+  border-top: 1px solid #efecf2;
+}
+
+.release-note-list,
+.release-audit-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release-note-list li,
+.release-audit-list article {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 10px;
+  padding: 9px 10px;
+  border: 1px solid #efecf2;
+  border-radius: 8px;
+  color: #696274;
+  font-size: 10px;
+}
+
+.release-note-list li strong {
+  color: #443b50;
+}
+
+.release-note-current {
+  margin-top: 10px;
+  color: var(--release-muted);
+  font-size: 10px;
+}
+
+.release-compatibility-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.release-compatibility-list article {
+  display: grid;
+  gap: 5px;
+  padding: 11px;
+  border: 1px solid #ebe7f0;
+  border-radius: 9px;
+  color: #716a7c;
+  font-size: 10px;
+}
+
+.release-compatibility-list strong {
+  color: #453b51;
+}
+
+.release-audit-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.release-audit-list article > div {
+  display: grid;
+  gap: 4px;
+}
+
+.release-audit-list span,
+.release-audit-list small,
+.release-audit-list p {
+  color: #777183;
+  font-size: 10px;
+}
+
+.release-audit-list p,
+.release-audit-list small {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .release-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .release-form-wide {
+    grid-column: auto;
+  }
+}

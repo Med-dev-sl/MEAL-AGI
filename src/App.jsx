@@ -12,6 +12,7 @@ import PlatformConfiguration from './components/PlatformConfiguration.jsx'
 import OrganizationAiAssistant from './components/OrganizationAiAssistant.jsx'
 import SupportAccess from './components/SupportAccess.jsx'
 import IntegrationsAI from './components/IntegrationsAI.jsx'
+import FeatureReleaseControls from './components/FeatureReleaseControls.jsx'
 import './App.css'
 
 function App() {
@@ -35,6 +36,8 @@ function App() {
       document.title = 'Platform configuration — MEAL AGI'
     } else if (path === '/platform/integrations') {
       document.title = 'Integrations and AI settings — MEAL AGI'
+    } else if (path === '/platform/releases') {
+      document.title = 'Feature and release controls — MEAL AGI'
     } else if (path === '/organization/ai-assistant') {
       document.title = 'AI-assisted narrative review — MEAL AGI'
     }
@@ -70,6 +73,16 @@ function App() {
         <section>
           <a href="/platform/console">Back to platform staff access</a>
           <IntegrationsAI />
+        </section>
+      </main>
+    )
+  }
+  if (path === '/platform/releases') {
+    return (
+      <main className="platform-access-page">
+        <section>
+          <a href="/platform/console">Back to platform staff access</a>
+          <FeatureReleaseControls />
         </section>
       </main>
     )

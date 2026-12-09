@@ -11,6 +11,7 @@ import SecurityAudit from './SecurityAudit.jsx'
 import SystemHealth from './SystemHealth.jsx'
 import PlatformConfiguration from './PlatformConfiguration.jsx'
 import IntegrationsAI from './IntegrationsAI.jsx'
+import FeatureReleaseControls from './FeatureReleaseControls.jsx'
 import './AdminDashboard.css'
 
 function AdminDashboard() {
@@ -199,6 +200,8 @@ function AdminDashboard() {
             <PlatformConfiguration />
           ) : activeSection === 'integrations' ? (
             <IntegrationsAI />
+          ) : activeSection === 'releases' ? (
+            <FeatureReleaseControls />
           ) : activeSection !== 'overview' && activeModule ? (
             <AdminModulePlaceholder
               module={activeModule}

@@ -122,6 +122,19 @@ function PlatformStaffConsole() {
                 </a>
               </p>
             )}
+            {user.permissions.some((permission) =>
+              [
+                'platform.features.read',
+                'platform.releases.manage',
+                'platform.releases.audit.read',
+              ].includes(permission),
+            ) && (
+              <p>
+                <a className="pum-primary-button" href="/platform/releases">
+                  Open feature and release controls
+                </a>
+              </p>
+            )}
           </>
         )}
         <button

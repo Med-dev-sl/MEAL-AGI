@@ -9,6 +9,7 @@ import {
   OllamaRequestError,
   parseOllamaOutput,
 } from './ollama.js'
+import { evaluateFeatureFlag } from '../features/service.js'
 
 export const INTEGRATION_ENVIRONMENTS = ['development', 'staging', 'production']
 export const INTEGRATION_STEP_UP_MINUTES = 10
@@ -2212,6 +2213,11 @@ export async function evaluateAiAccess({
       settings?.providerModelId ?? null,
     )
     const entitlement = await organizationPlanEntitlement(client, organizationId)
+    const assistantFeature = await evaluateFeatureFlag({
+      featureKey: 'ai_assistant',
+      environment,
+      organizationId,
+    })
     const reasons = requirementReasons({
       platform: platformResult.rows[0],
       policy,
@@ -2219,6 +2225,7 @@ export async function evaluateAiAccess({
       entitled: entitlement.aiEntitled,
       settings,
     })
+    if (!assistantFeature.enabled) reasons.push('feature_not_enabled')
     if (policy) {
       const allowedClasses = new Set(policy.policyJson?.allowedDataClasses ?? [])
       for (const dataClass of dataClasses) {
@@ -2267,6 +2274,7 @@ export async function evaluateAiAccess({
         modelApproved: Boolean(model),
         providerConnectionActive: model?.connectionStatus === 'active',
         planEntitled: entitlement.aiEntitled,
+        featureRolloutEnabled: assistantFeature.enabled,
         organizationOptIn: Boolean(settings?.enabled),
         consentPolicyVersion: settings?.consentPolicyVersion ?? null,
         humanReviewRequired: policy?.policyJson?.requireHumanReview === true,

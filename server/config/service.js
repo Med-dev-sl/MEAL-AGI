@@ -744,10 +744,15 @@ async function computeImpact({ definitionKey, featureKey, environment, proposedV
   }
 }
 
-function riskFor({ kind, definition, environment, proposedValue }) {
+function riskFor({ kind, definition, feature, environment, proposedValue }) {
   if (kind === 'kill_switch') return 'high'
   if (kind === 'feature_rollout') {
+    if (feature?.riskLevel === 'critical') return 'critical'
+    if (feature?.key === 'ai_assistant' && proposedValue?.percentage > 0) {
+      return 'high'
+    }
     if (environment === 'production') {
+      if (feature?.riskLevel === 'high') return 'high'
       return proposedValue?.percentage === 100 ? 'high' : 'medium'
     }
     return 'low'
@@ -828,7 +833,12 @@ async function validateRolloutProposal(flag, environment, rawValue, { enforceExp
   ) {
     throw new ConfigError('Production rollouts must have an automatic expiry time.')
   }
-  if (cohort && normalizedAllowlist.length && percentage > 0) {
+  const targetingModes = [
+    Boolean(cohort),
+    normalizedAllowlist.length > 0,
+    percentage > 0,
+  ].filter(Boolean).length
+  if (targetingModes > 1) {
     throw new ConfigError('Target a cohort or an allowlist or a percentage, not all three.')
   }
   return {
@@ -907,7 +917,8 @@ export async function createChangeRequest({ actor, input }) {
     const key = typeof body.featureKey === 'string' ? body.featureKey : ''
     if (!key) throw new ConfigError('Feature flag key is required.')
     const result = await pool.query(
-      `SELECT key, status, protected FROM feature_flags WHERE key = $1`,
+      `SELECT key, status, protected, risk_level AS "riskLevel"
+       FROM feature_flags WHERE key = $1`,
       [key],
     )
     flag = result.rows[0]
@@ -916,7 +927,13 @@ export async function createChangeRequest({ actor, input }) {
       : await validateRolloutProposal(flag, environment, body.proposedValue)
   }
 
-  const riskLevel = riskFor({ kind, definition, environment, proposedValue })
+  const riskLevel = riskFor({
+    kind,
+    definition,
+    feature: flag,
+    environment,
+    proposedValue,
+  })
   const requiresApproval = riskLevel === 'high' || riskLevel === 'critical'
   const impactSummary = await computeImpact({
     definitionKey: definition?.key ?? null,
@@ -979,7 +996,8 @@ export async function validateChangeRequest({ actor, id }) {
       `SELECT c.*, d.type AS "definitionType", d.risk_level AS "definitionRisk",
           d.validation_schema AS "validationSchema", d.editable,
           d.editable_in_production AS "editableInProduction",
-          f.status AS "flagStatus", f.protected AS "flagProtected"
+          f.key AS "flagKey", f.status AS "flagStatus",
+          f.protected AS "flagProtected", f.risk_level AS "flagRiskLevel"
        FROM config_change_requests c
        LEFT JOIN config_definitions d ON d.key = c.definition_key
        LEFT JOIN feature_flags f ON f.key = c.feature_key
@@ -1019,9 +1037,10 @@ export async function validateChangeRequest({ actor, id }) {
       dependencyWarnings(definition.key, proposedValue, effective)
     } else {
       flag = {
-        key: request.feature_key,
+        key: request.flagKey,
         status: request.flagStatus,
         protected: request.flagProtected,
+        riskLevel: request.flagRiskLevel,
       }
       proposedValue = request.kind === 'kill_switch'
         ? validateKillSwitchProposal(flag, request.proposed_value)
@@ -1034,6 +1053,7 @@ export async function validateChangeRequest({ actor, id }) {
     const riskLevel = riskFor({
       kind: request.kind,
       definition,
+      feature: flag,
       environment: request.environment,
       proposedValue,
     })
@@ -1276,7 +1296,8 @@ async function activateWithinTransaction(client, { request, actor, requestId }) 
 
   if (request.kind === 'feature_rollout') {
     const { rows: flagRows } = await client.query(
-      `SELECT key, status, protected FROM feature_flags WHERE key = $1`,
+      `SELECT key, status, protected, risk_level AS "riskLevel"
+       FROM feature_flags WHERE key = $1`,
       [request.feature_key],
     )
     const flag = flagRows[0]
@@ -1544,12 +1565,17 @@ async function upsertRollout(client, {
 
 export async function loadFeatureFlags() {
   await applyDueConfigChanges()
-  const [flagResult, rolloutResult] = await Promise.all([
+  const [flagResult, rolloutResult, dependencyResult] = await Promise.all([
     pool.query(
       `SELECT key, name, description, owner_module AS "ownerModule", status,
           protected, kill_switch_active AS "killSwitchActive",
           kill_switch_reason AS "killSwitchReason",
           kill_switch_updated_at AS "killSwitchUpdatedAt",
+          linked_reference AS "linkedReference", risk_level AS "riskLevel",
+          supported_clients AS "supportedClients",
+          required_entitlement AS "requiredEntitlement",
+          required_permission AS "requiredPermission",
+          default_states AS "defaultStates",
           created_at AS "createdAt", updated_at AS "updatedAt"
        FROM feature_flags
        ORDER BY protected DESC, name`,
@@ -1566,10 +1592,25 @@ export async function loadFeatureFlags() {
        WHERE status <> 'cancelled'
        ORDER BY flag_key, environment`,
     ),
+    pool.query(
+      `SELECT feature_key AS "featureKey",
+          dependency_key AS "dependencyKey",
+          required_entitlement AS "requiredEntitlement",
+          required_permission AS "requiredPermission"
+       FROM feature_dependencies
+       ORDER BY feature_key, dependency_key NULLS LAST`,
+    ),
   ])
   const flags = flagResult.rows.map((flag) => ({
     ...flag,
     rollouts: rolloutResult.rows.filter((rollout) => rollout.flagKey === flag.key),
+    dependencies: dependencyResult.rows
+      .filter((dependency) => dependency.featureKey === flag.key)
+      .map((dependency) => ({
+        dependencyKey: dependency.dependencyKey,
+        requiredEntitlement: dependency.requiredEntitlement,
+        requiredPermission: dependency.requiredPermission,
+      })),
   }))
   return {
     environments: CONFIG_ENVIRONMENTS,
@@ -1618,6 +1659,7 @@ export async function updateFeatureRollout({
   })
   const riskLevel = riskFor({
     kind: 'feature_rollout',
+    feature: flag,
     environment,
     proposedValue: value,
   })

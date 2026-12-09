@@ -246,8 +246,8 @@ function ValueEditor({ definition, value, onChange }) {
   )
 }
 
-function PlatformConfiguration() {
-  const [tab, setTab] = useState('overview')
+function PlatformConfiguration({ featureOnly = false }) {
+  const [tab, setTab] = useState(featureOnly ? 'features' : 'overview')
   const [environment, setEnvironment] = useState('production')
   const [catalogue, setCatalogue] = useState(null)
   const [featureState, setFeatureState] = useState(null)
@@ -757,28 +757,46 @@ function PlatformConfiguration() {
     )
   }
 
-  const tabs = [
-    ['overview', 'Overview'],
-    ['catalogue', 'Catalogue'],
-    ['changes', `Change requests${pendingApprovals.length ? ` (${pendingApprovals.length})` : ''}`],
-    ['features', 'Feature rollouts'],
-    ['audit', 'Change history'],
-  ]
+  const tabs = featureOnly
+    ? [
+        ['features', 'Feature rollouts'],
+        ['changes', `Rollout approvals${pendingApprovals.filter((request) => request.kind !== 'setting').length ? ` (${pendingApprovals.filter((request) => request.kind !== 'setting').length})` : ''}`],
+      ]
+    : [
+        ['overview', 'Overview'],
+        ['catalogue', 'Catalogue'],
+        ['changes', `Change requests${pendingApprovals.length ? ` (${pendingApprovals.length})` : ''}`],
+        ['audit', 'Change history'],
+      ]
 
   const canApprove = (request) =>
+    (currentUser?.role === 'superadmin' ||
+      currentUser?.permissions?.includes('platform.config.approve')) &&
     request.status === 'pending_approval' &&
     request.requesterEmail?.toLowerCase() !== currentUser?.email?.toLowerCase()
+  const canManageFeatureFlags =
+    currentUser?.role === 'superadmin' ||
+    currentUser?.permissions?.some((permission) =>
+      [
+        'platform.features.manage',
+        'platform.features.activate',
+        'platform.features.pause',
+        'platform.features.rollback',
+      ].includes(permission),
+    )
 
   return (
     <div className="platform-users platform-config">
       <header className="platform-users-heading">
         <div>
-          <p className="admin-eyebrow">Governed platform defaults and rollout</p>
-          <h1>Platform configuration</h1>
+          <p className="admin-eyebrow">
+            {featureOnly ? 'Feature availability and rollout' : 'Governed platform defaults'}
+          </p>
+          <h1>{featureOnly ? 'Feature rollouts' : 'Platform configuration'}</h1>
           <p>
-            One catalogue for shared product defaults, platform safety caps, and
-            controlled feature rollout. Settings owned by other modules are
-            visible here but remain read-only.
+            {featureOnly
+              ? 'Control staged availability by environment and organization. Rollouts never replace plan, permission, or security checks.'
+              : 'One catalogue for shared product defaults and platform safety caps. Feature flags are managed in Feature and release controls.'}
           </p>
         </div>
         <div className="config-heading-actions">
@@ -997,12 +1015,17 @@ function PlatformConfiguration() {
           setReviewReason={setReviewReason}
           canApprove={canApprove}
           filters={requestFilters}
-          requests={requests}
+          requests={
+            featureOnly
+              ? requests.filter((request) => request.kind !== 'setting')
+              : requests
+          }
         />
       ) : tab === 'features' ? (
         <FeatureRolloutTab
           busy={busy}
           canApprove={canApprove}
+          canManageFeatureFlags={canManageFeatureFlags}
           editableFlags={editableFlags}
           flags={flags}
           featureState={featureState}
@@ -1834,6 +1857,7 @@ function RequestDetail({
 function FeatureRolloutTab({
   busy,
   canApprove,
+  canManageFeatureFlags,
   editableFlags,
   featureState,
   flags,
@@ -2096,6 +2120,7 @@ function FeatureRolloutTab({
                     </div>
                     <button
                       className="config-link-button"
+                      disabled={!canManageFeatureFlags}
                       onClick={() => onRollout(flag, env)}
                       type="button"
                     >
@@ -2109,6 +2134,7 @@ function FeatureRolloutTab({
               {flag.killSwitchActive ? (
                 <button
                   className="pum-secondary-button"
+                  disabled={!canManageFeatureFlags}
                   onClick={() => onKill(flag, false)}
                   type="button"
                 >
@@ -2117,6 +2143,7 @@ function FeatureRolloutTab({
               ) : (
                 <button
                   className="pum-secondary-button"
+                  disabled={!canManageFeatureFlags}
                   onClick={() => onKill(flag, true)}
                   type="button"
                 >

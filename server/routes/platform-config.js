@@ -57,6 +57,11 @@ const configReader = requireAnyPlatformPermission([
   'platform.config.read',
   'platform.config.audit.read',
 ])
+const featureReader = requireAnyPlatformPermission([
+  'platform.features.read',
+  'platform.config.read',
+  'platform.config.audit.read',
+])
 const configDrafter = requirePlatformPermission('platform.config.draft')
 const configActivator = requirePlatformPermission('platform.config.activate')
 const configRollback = requirePlatformPermission('platform.config.rollback')
@@ -67,6 +72,9 @@ const stepUpPermission = requireAnyPlatformPermission([
   'platform.config.activate',
   'platform.config.rollback',
   'platform.features.manage',
+  'platform.features.activate',
+  'platform.features.pause',
+  'platform.features.rollback',
 ])
 
 function noStore(response) {
@@ -564,7 +572,7 @@ router.post(
 
 router.get(
   '/features',
-  configReader,
+  featureReader,
   route(async (_request, response) => {
     sendJson(response, 200, await loadFeatureFlags())
   }),

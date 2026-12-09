@@ -35,6 +35,7 @@ async function mutate(path, method, body) {
 }
 
 const accessReasonLabels = {
+  feature_not_enabled: 'AI assistance is not enabled for this environment or organization rollout.',
   platform_ai_disabled: 'AI is disabled by the platform.',
   policy_not_active: 'There is no active AI policy.',
   provider_model_not_approved: 'There is no approved model for this environment.',

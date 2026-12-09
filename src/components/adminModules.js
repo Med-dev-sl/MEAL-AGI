@@ -78,6 +78,7 @@ const adminModules = [
     title: 'Feature and release controls',
     description:
       'Control feature availability and coordinate platform release changes.',
+    available: true,
   },
 ]
 

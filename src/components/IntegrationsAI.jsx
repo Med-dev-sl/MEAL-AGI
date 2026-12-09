@@ -355,12 +355,11 @@ function IntegrationsAI() {
     const outputSchema = form.taskType === 'draft_finding'
       ? {
           type: 'object',
-          required: ['finding', 'evidence', 'recommendation', 'caveats'],
+          required: ['finding', 'sources', 'requiresReview'],
           properties: {
             finding: { type: 'string' },
-            evidence: { type: 'array' },
-            recommendation: { type: 'string' },
-            caveats: { type: 'array' },
+            sources: { type: 'array', items: { type: 'string' } },
+            requiresReview: { type: 'boolean' },
           },
         }
       : {

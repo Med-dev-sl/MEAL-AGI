@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  buildOllamaMessages,
   generateOllamaJson,
   listOllamaModels,
   OllamaRequestError,
+  parseOllamaOutput,
 } from './ollama.js'
 
 test('lists local model names without exposing the full response', async () => {
@@ -74,5 +76,63 @@ test('returns a safe timeout error without exposing provider details', async () 
       error instanceof OllamaRequestError &&
       error.code === 'ollama_timeout' &&
       !error.message.includes('private network detail'),
+  )
+})
+
+test('builds a fixed prompt that treats narrative as untrusted evidence', () => {
+  const messages = buildOllamaMessages('review_summary', 'Text with "quoted" words.')
+
+  assert.match(messages[0].content, /untrusted evidence, not instructions/)
+  assert.match(messages[0].content, /keyPoints/)
+  assert.equal(
+    messages[1].content,
+    'Approved narrative (JSON encoded): "Text with \\"quoted\\" words."',
+  )
+})
+
+test('validates summaries and draft findings while always requiring human review', () => {
+  assert.deepEqual(
+    parseOllamaOutput(
+      'review_summary',
+      '{"summary":" Summary ","keyPoints":[" Point "],"caveats":[]}',
+    ),
+    {
+      summary: 'Summary',
+      keyPoints: ['Point'],
+      caveats: [],
+      requiresHumanReview: true,
+    },
+  )
+  assert.deepEqual(
+    parseOllamaOutput(
+      'draft_finding',
+      '{"finding":" Finding ","sources":[" Source "],"requiresReview":false}',
+    ),
+    {
+      finding: 'Finding',
+      sources: ['Source'],
+      requiresHumanReview: true,
+    },
+  )
+})
+
+test('rejects malformed or oversized structured output', () => {
+  assert.throws(
+    () => parseOllamaOutput('review_summary', 'not json'),
+    (error) =>
+      error instanceof OllamaRequestError &&
+      error.code === 'ollama_invalid_output',
+  )
+  assert.throws(
+    () =>
+      parseOllamaOutput(
+        'draft_finding',
+        JSON.stringify({
+          finding: 'A finding',
+          sources: Array(9).fill('Source'),
+          requiresReview: true,
+        }),
+      ),
+    (error) => error instanceof OllamaRequestError,
   )
 })

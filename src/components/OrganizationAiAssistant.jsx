@@ -229,12 +229,11 @@ function OrganizationAiAssistant() {
               <h2>Draft output</h2>
               {output.output.summary && <p>{output.output.summary}</p>}
               {output.output.finding && <p><strong>Draft finding:</strong> {output.output.finding}</p>}
-              {output.output.recommendation && <p><strong>Recommendation:</strong> {output.output.recommendation}</p>}
               {output.output.keyPoints?.length > 0 && (
                 <ul>{output.output.keyPoints.map((item, index) => <li key={index}>{item}</li>)}</ul>
               )}
-              {output.output.evidence?.length > 0 && (
-                <ul>{output.output.evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>
+              {output.output.sources?.length > 0 && (
+                <div><strong>Sources from the narrative</strong><ul>{output.output.sources.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
               )}
               {output.output.caveats?.length > 0 && (
                 <div><strong>Caveats</strong><ul>{output.output.caveats.map((item, index) => <li key={index}>{item}</li>)}</ul></div>

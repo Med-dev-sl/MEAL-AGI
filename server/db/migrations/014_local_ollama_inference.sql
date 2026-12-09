@@ -37,15 +37,3 @@ SELECT
 FROM integration_providers p
 WHERE p.provider_key = 'ollama'
 ON CONFLICT (provider_id, environment, model_key, region) DO NOTHING;
-
-UPDATE ai_prompt_templates
-SET output_schema =
-  '{"type":"object","required":["summary","keyPoints","caveats"],"properties":{"summary":{"type":"string"},"keyPoints":{"type":"array","items":{"type":"string"}},"caveats":{"type":"array","items":{"type":"string"}}}}'::JSONB
-WHERE task_type = 'review_summary'
-  AND template_ref = 'prompt://review-summary/v1';
-
-UPDATE ai_prompt_templates
-SET output_schema =
-  '{"type":"object","required":["finding","evidence","recommendation","caveats"],"properties":{"finding":{"type":"string"},"evidence":{"type":"array","items":{"type":"string"}},"recommendation":{"type":"string"},"caveats":{"type":"array","items":{"type":"string"}}}}'::JSONB
-WHERE task_type = 'draft_finding'
-  AND template_ref = 'prompt://draft-finding/v1';

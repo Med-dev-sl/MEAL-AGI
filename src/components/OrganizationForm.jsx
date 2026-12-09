@@ -56,7 +56,7 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [plans, setPlans] = useState([])
-  const [loadingPlans, setLoadingPlans] = useState(false)
+  const [loadingPlans, setLoadingPlans] = useState(!organization)
   const activePlans = plans.filter(
     (plan) =>
       plan.status === 'active' &&
@@ -69,7 +69,6 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
 
     let active = true
     const controller = new AbortController()
-    setLoadingPlans(true)
     fetch('/api/v1/platform/plans', {
       credentials: 'same-origin',
       cache: 'no-store',

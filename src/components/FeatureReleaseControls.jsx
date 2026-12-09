@@ -717,6 +717,127 @@ function MobileCompatibility({ onRefresh, setError, setNotice, user, policies })
   )
 }
 
+function FeatureCohortManagement({ cohorts, onRefresh, setError, setNotice, user }) {
+  const [cohortKey, setCohortKey] = useState('')
+  const [organizationIds, setOrganizationIds] = useState('')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const canManage =
+    user?.role === 'superadmin' ||
+    user?.permissions?.includes('platform.features.manage')
+
+  async function loadCohort() {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await requestJson(
+        `/api/v1/platform/features/cohorts/${encodeURIComponent(cohortKey.trim())}`,
+      )
+      setOrganizationIds(result.organizationIds.join('\n'))
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const ids = organizationIds
+        .split(/[\n,]/)
+        .map((id) => id.trim())
+        .filter(Boolean)
+      const result = await mutate(
+        `/api/v1/platform/features/cohorts/${encodeURIComponent(cohortKey.trim())}`,
+        'PUT',
+        { organizationIds: ids, reason },
+      )
+      setNotice(
+        `Cohort ${result.cohortKey} now includes ${result.organizationCount} organization(s).`,
+      )
+      setOrganizationIds('')
+      setReason('')
+      onRefresh()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="release-panel">
+      <div className="release-panel-heading">
+        <div>
+          <h2>Named rollout cohorts</h2>
+          <p>Membership changes replace the full list and are blocked while a production rollout uses that cohort.</p>
+        </div>
+      </div>
+      {cohorts.length ? (
+        <ul className="release-cohort-list">
+          {cohorts.map((cohort) => (
+            <li key={cohort.cohortKey}>
+              <code>{cohort.cohortKey}</code>
+              <span>{cohort.organizationCount} organization(s)</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="pum-info">No named cohorts have been created.</p>
+      )}
+      {canManage && (
+        <form className="release-form-grid" onSubmit={submit}>
+          <label>
+            Cohort name
+            <input
+              maxLength={120}
+              onChange={(event) => setCohortKey(event.target.value)}
+              required
+              value={cohortKey}
+            />
+            {canManage && cohorts.some((cohort) => cohort.cohortKey === cohortKey.trim()) && (
+              <button
+                className="pum-secondary-button"
+                disabled={busy}
+                onClick={loadCohort}
+                type="button"
+              >
+                Load current membership
+              </button>
+            )}
+          </label>
+          <label className="release-form-wide">
+            Complete organization UUID list
+            <textarea
+              onChange={(event) => setOrganizationIds(event.target.value)}
+              placeholder="One organization UUID per line"
+              rows={4}
+              value={organizationIds}
+            />
+          </label>
+          <label className="release-form-wide">
+            Reason
+            <input
+              maxLength={1000}
+              minLength={10}
+              onChange={(event) => setReason(event.target.value)}
+              required
+              value={reason}
+            />
+          </label>
+          <button className="pum-primary-button" disabled={busy} type="submit">
+            {busy ? 'Saving…' : 'Replace cohort membership'}
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}
+
 function ReleaseAudit({ events }) {
   return (
     <section className="release-panel">
@@ -743,6 +864,7 @@ function FeatureReleaseControls() {
   const [tab, setTab] = useState('features')
   const [user, setUser] = useState(null)
   const [features, setFeatures] = useState([])
+  const [cohorts, setCohorts] = useState([])
   const [releases, setReleases] = useState([])
   const [policies, setPolicies] = useState([])
   const [auditEvents, setAuditEvents] = useState([])
@@ -755,15 +877,17 @@ function FeatureReleaseControls() {
     setLoading(true)
     setError('')
     try {
-      const [me, featureResult, releaseResult, compatibilityResult] =
+      const [me, featureResult, cohortResult, releaseResult, compatibilityResult] =
         await Promise.all([
           requestJson('/api/auth/me'),
           requestJson('/api/v1/platform/features'),
+          requestJson('/api/v1/platform/features/cohorts'),
           requestJson('/api/v1/platform/releases'),
           requestJson('/api/v1/platform/mobile-compatibility'),
         ])
       setUser(me.user)
       setFeatures(featureResult.flags ?? [])
+      setCohorts(cohortResult.cohorts ?? [])
       setReleases(releaseResult.releases ?? [])
       setPolicies(compatibilityResult.policies ?? [])
     } catch (loadError) {
@@ -890,6 +1014,13 @@ function FeatureReleaseControls() {
               user={user}
             />
           </section>
+          <FeatureCohortManagement
+            cohorts={cohorts}
+            onRefresh={() => setRefreshKey((key) => key + 1)}
+            setError={setError}
+            setNotice={setNotice}
+            user={user}
+          />
           <PlatformConfiguration featureOnly />
         </>
       ) : tab === 'releases' ? (

@@ -62,13 +62,20 @@ const featureReader = requireAnyPlatformPermission([
   'platform.config.read',
   'platform.config.audit.read',
 ])
-const configDrafter = requirePlatformPermission('platform.config.draft')
-const configActivator = requirePlatformPermission('platform.config.activate')
 const configRollback = requirePlatformPermission('platform.config.rollback')
-const configApprover = requirePlatformPermission('platform.config.approve')
 const featureManager = requirePlatformPermission('platform.features.manage')
 const auditReader = requirePlatformPermission('platform.config.audit.read')
 const stepUpPermission = requireAnyPlatformPermission([
+  'platform.config.activate',
+  'platform.config.rollback',
+  'platform.features.manage',
+  'platform.features.activate',
+  'platform.features.pause',
+  'platform.features.rollback',
+])
+const stepUpReader = requireAnyPlatformPermission([
+  'platform.config.read',
+  'platform.config.audit.read',
   'platform.config.activate',
   'platform.config.rollback',
   'platform.features.manage',
@@ -128,6 +135,7 @@ async function resolveActor(request) {
     platformUserId,
     email: user.email,
     legacyUserId: user.id ?? null,
+    permissions: user.permissions ?? [],
     requestId: request.id,
   }
 }
@@ -219,9 +227,82 @@ function parsePaging(request) {
   return { page, pageSize }
 }
 
+function userHasPermission(user, permission) {
+  return user?.role === 'superadmin' || user?.permissions?.includes(permission)
+}
+
+function featureOwnerOnly(user) {
+  return (
+    user?.role !== 'superadmin' &&
+    userHasPermission(user, 'platform.features.draft') &&
+    !userHasPermission(user, 'platform.features.manage')
+  )
+}
+
+async function userOwnsFeature(request, featureKey) {
+  if (!featureKey || !featureOwnerOnly(request.user)) return true
+  const { platformUserId } = await resolveActor(request)
+  const { rows } = await pool.query(
+    `SELECT 1 FROM feature_flags
+     WHERE key = $1 AND owner_platform_user_id = $2`,
+    [featureKey, platformUserId],
+  )
+  return rows.length > 0
+}
+
+async function authorizeChangeRequest(request, response, action) {
+  let kind = request.body?.kind
+  let featureKey = request.body?.featureKey
+  if (request.params.id) {
+    const { rows } = await pool.query(
+      `SELECT kind, feature_key AS "featureKey"
+       FROM config_change_requests WHERE id = $1`,
+      [request.params.id],
+    )
+    kind = rows[0]?.kind
+    featureKey = rows[0]?.featureKey
+  }
+  if (!kind) {
+    sendJson(response, 404, { error: 'Configuration change request was not found.' })
+    return false
+  }
+  const featureRequest = kind !== 'setting'
+  if (featureRequest && !(await userOwnsFeature(request, featureKey))) {
+    sendJson(response, 403, {
+      error: 'Feature owners may only draft changes for their own features.',
+    })
+    return false
+  }
+  const permissionSets = {
+    create: featureRequest
+      ? [['platform.features.draft', 'platform.features.manage']]
+      : [['platform.config.draft']],
+    validate: featureRequest
+      ? [['platform.features.draft', 'platform.features.manage']]
+      : [['platform.config.draft']],
+    approve: featureRequest
+      ? [['platform.config.approve']]
+      : [['platform.config.approve']],
+    reject: featureRequest
+      ? [['platform.features.draft', 'platform.features.manage', 'platform.config.approve']]
+      : [['platform.config.draft', 'platform.config.approve']],
+    activate: featureRequest
+      ? [['platform.features.activate', 'platform.features.manage']]
+      : [['platform.config.activate']],
+  }
+  const allowed = permissionSets[action].some((permissions) =>
+    permissions.some((permission) => userHasPermission(request.user, permission)),
+  )
+  if (allowed) return true
+  sendJson(response, 403, {
+    error: 'Your platform role does not have permission for this change request.',
+  })
+  return false
+}
+
 router.get(
   '/config/step-up',
-  configReader,
+  stepUpReader,
   route(async (request, response) => {
     sendJson(response, 200, {
       ...stepUpStatus(request),
@@ -380,9 +461,15 @@ router.get(
 
 router.get(
   '/config/change-requests',
-  configReader,
+  featureReader,
   route(async (request, response) => {
     const page = parsePaging(request)
+    const featureOnly =
+      request.query.scope === 'features' ||
+      !userHasPermission(request.user, 'platform.config.read')
+    const featureOwnerPlatformUserId = featureOwnerOnly(request.user)
+      ? (await resolveActor(request)).platformUserId
+      : null
     sendJson(
       response,
       200,
@@ -395,6 +482,8 @@ router.get(
             : '',
         kind: typeof request.query.kind === 'string' ? request.query.kind : '',
         q: typeof request.query.q === 'string' ? request.query.q.trim() : '',
+        featureOnly,
+        featureOwnerPlatformUserId,
         ...page,
       }),
     )
@@ -403,10 +492,29 @@ router.get(
 
 router.get(
   '/config/change-requests/:id',
-  configReader,
+  featureReader,
   route(async (request, response) => {
     if (!validUuid(request.params.id)) {
       throw new ConfigError('Change request identifier is invalid.')
+    }
+    if (
+      !userHasPermission(request.user, 'platform.config.read') &&
+      !userHasPermission(request.user, 'platform.config.approve')
+    ) {
+      const { rows } = await pool.query(
+        `SELECT c.kind, c.feature_key AS "featureKey"
+         FROM config_change_requests c WHERE c.id = $1`,
+        [request.params.id],
+      )
+      if (!rows[0] || rows[0].kind === 'setting') {
+        throw new ConfigError('Configuration change request was not found.', 404)
+      }
+      if (
+        featureOwnerOnly(request.user) &&
+        !(await userOwnsFeature(request, rows[0].featureKey))
+      ) {
+        throw new ConfigError('Configuration change request was not found.', 404)
+      }
     }
     sendJson(response, 200, { request: await loadChangeRequest(request.params.id) })
   }),
@@ -435,8 +543,8 @@ router.get(
 router.post(
   '/config/change-requests',
   requireCsrf,
-  configDrafter,
   route(async (request, response) => {
+    if (!(await authorizeChangeRequest(request, response, 'create'))) return
     const actor = await resolveActor(request)
     const idempotency = await beginIdempotency(
       request,
@@ -466,11 +574,11 @@ router.post(
 router.post(
   '/config/change-requests/:id/validate',
   requireCsrf,
-  configDrafter,
   route(async (request, response) => {
     if (!validUuid(request.params.id)) {
       throw new ConfigError('Change request identifier is invalid.')
     }
+    if (!(await authorizeChangeRequest(request, response, 'validate'))) return
     const actor = await resolveActor(request)
     sendJson(response, 200, {
       request: await validateChangeRequest({ actor, id: request.params.id }),
@@ -481,11 +589,11 @@ router.post(
 router.post(
   '/config/change-requests/:id/approve',
   requireCsrf,
-  configApprover,
   route(async (request, response) => {
     if (!validUuid(request.params.id)) {
       throw new ConfigError('Change request identifier is invalid.')
     }
+    if (!(await authorizeChangeRequest(request, response, 'approve'))) return
     const actor = await resolveActor(request)
     const reason =
       typeof request.body?.reason === 'string' ? request.body.reason.trim() : null
@@ -502,14 +610,11 @@ router.post(
 router.post(
   '/config/change-requests/:id/reject',
   requireCsrf,
-  requireAnyPlatformPermission([
-    'platform.config.draft',
-    'platform.config.approve',
-  ]),
   route(async (request, response) => {
     if (!validUuid(request.params.id)) {
       throw new ConfigError('Change request identifier is invalid.')
     }
+    if (!(await authorizeChangeRequest(request, response, 'reject'))) return
     const actor = await resolveActor(request)
     sendJson(response, 200, {
       request: await rejectChangeRequest({
@@ -524,11 +629,11 @@ router.post(
 router.post(
   '/config/change-requests/:id/activate',
   requireCsrf,
-  configActivator,
   route(async (request, response) => {
     if (!validUuid(request.params.id)) {
       throw new ConfigError('Change request identifier is invalid.')
     }
+    if (!(await authorizeChangeRequest(request, response, 'activate'))) return
     if (!requireStepUp(request, response)) return
     const actor = await resolveActor(request)
     sendJson(

@@ -485,6 +485,16 @@ export async function loadChangeRequests(filters = {}) {
   }
   if (filters.status) conditions.push(`c.status = ${add(filters.status)}`)
   if (filters.environment) conditions.push(`c.environment = ${add(filters.environment)}`)
+  if (filters.featureOnly) {
+    conditions.push(`c.kind IN ('feature_rollout', 'kill_switch')`)
+  }
+  if (filters.featureOwnerPlatformUserId) {
+    conditions.push(
+      `c.feature_key IN (
+        SELECT key FROM feature_flags WHERE owner_platform_user_id = ${add(filters.featureOwnerPlatformUserId)}
+      )`,
+    )
+  }
   if (filters.kind) conditions.push(`c.kind = ${add(filters.kind)}`)
   if (filters.definitionKey) {
     conditions.push(`c.definition_key = ${add(filters.definitionKey)}`)
@@ -748,11 +758,16 @@ function riskFor({ kind, definition, feature, environment, proposedValue }) {
   if (kind === 'kill_switch') return 'high'
   if (kind === 'feature_rollout') {
     if (feature?.riskLevel === 'critical') return 'critical'
-    if (feature?.key === 'ai_assistant' && proposedValue?.percentage > 0) {
+    if (feature?.riskLevel === 'high') return 'high'
+    if (
+      feature?.key === 'ai_assistant' &&
+      (proposedValue?.percentage > 0 ||
+        proposedValue?.cohort ||
+        proposedValue?.organizationAllowlist?.length > 0)
+    ) {
       return 'high'
     }
     if (environment === 'production') {
-      if (feature?.riskLevel === 'high') return 'high'
       return proposedValue?.percentage === 100 ? 'high' : 'medium'
     }
     return 'low'
@@ -790,6 +805,15 @@ async function validateRolloutProposal(flag, environment, rawValue, { enforceExp
     : String(value.cohort).trim()
   if (cohort !== null && (cohort.length < 1 || cohort.length > 120)) {
     throw new ConfigError('Cohort name must be between 1 and 120 characters.')
+  }
+  if (cohort) {
+    const { rows } = await pool.query(
+      'SELECT 1 FROM feature_cohorts WHERE cohort_key = $1',
+      [cohort],
+    )
+    if (!rows.length) {
+      throw new ConfigError('Feature cohort does not exist.', 404, 'cohort_not_found')
+    }
   }
   const allowlist = value.organizationAllowlist ?? []
   if (!Array.isArray(allowlist) || allowlist.length > 500) {
@@ -917,11 +941,20 @@ export async function createChangeRequest({ actor, input }) {
     const key = typeof body.featureKey === 'string' ? body.featureKey : ''
     if (!key) throw new ConfigError('Feature flag key is required.')
     const result = await pool.query(
-      `SELECT key, status, protected, risk_level AS "riskLevel"
+      `SELECT key, status, protected, owner_platform_user_id::TEXT AS "ownerPlatformUserId",
+          risk_level AS "riskLevel"
        FROM feature_flags WHERE key = $1`,
       [key],
     )
     flag = result.rows[0]
+    if (
+      kind !== 'setting' &&
+      actor.permissions?.includes('platform.features.draft') &&
+      !actor.permissions.includes('platform.features.manage') &&
+      flag?.ownerPlatformUserId !== actor.platformUserId
+    ) {
+      throw new ConfigError('Feature owners may only draft changes for their own features.', 403)
+    }
     proposedValue = kind === 'kill_switch'
       ? validateKillSwitchProposal(flag, body.proposedValue)
       : await validateRolloutProposal(flag, environment, body.proposedValue)
@@ -1313,6 +1346,15 @@ async function activateWithinTransaction(client, { request, actor, requestId }) 
        LIMIT 1`,
       [request.id],
     )
+    if (value.cohort) {
+      const { rows: cohortRows } = await client.query(
+        'SELECT cohort_key FROM feature_cohorts WHERE cohort_key = $1 FOR UPDATE',
+        [value.cohort],
+      )
+      if (!cohortRows.length) {
+        throw new ConfigError('Feature cohort does not exist.', 404, 'cohort_not_found')
+      }
+    }
     await upsertRollout(client, {
       flag,
       environment: request.environment,
@@ -1568,7 +1610,8 @@ export async function loadFeatureFlags() {
   const [flagResult, rolloutResult, dependencyResult] = await Promise.all([
     pool.query(
       `SELECT key, name, description, owner_module AS "ownerModule", status,
-          protected, kill_switch_active AS "killSwitchActive",
+          protected, owner_platform_user_id::TEXT AS "ownerPlatformUserId",
+          kill_switch_active AS "killSwitchActive",
           kill_switch_reason AS "killSwitchReason",
           kill_switch_updated_at AS "killSwitchUpdatedAt",
           linked_reference AS "linkedReference", risk_level AS "riskLevel",
@@ -1645,7 +1688,8 @@ export async function updateFeatureRollout({
   if (!environmentSet.has(environment)) throw new ConfigError('Environment is invalid.')
   const reason = validateReason(body.reason)
   const { rows: flagRows } = await pool.query(
-    `SELECT key, status, protected FROM feature_flags WHERE key = $1`,
+    `SELECT key, status, protected, risk_level AS "riskLevel"
+     FROM feature_flags WHERE key = $1`,
     [key],
   )
   const flag = flagRows[0]
@@ -1668,7 +1712,7 @@ export async function updateFeatureRollout({
   if (requiresApproval) {
     if (!changeRequestId) {
       throw new ConfigError(
-        'A full production rollout requires an approved change request from a separate approver.',
+        'This high-risk rollout requires an approved change request from a separate approver.',
         409,
         'approval_required',
       )
@@ -1694,6 +1738,15 @@ export async function updateFeatureRollout({
     )?.approverPlatformUserId ?? null
   }
   const result = await transactionFor(async (client) => {
+    if (value.cohort) {
+      const { rows } = await client.query(
+        'SELECT cohort_key FROM feature_cohorts WHERE cohort_key = $1 FOR UPDATE',
+        [value.cohort],
+      )
+      if (!rows.length) {
+        throw new ConfigError('Feature cohort does not exist.', 404, 'cohort_not_found')
+      }
+    }
     const rollout = await upsertRollout(client, {
       flag,
       environment,

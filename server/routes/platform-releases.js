@@ -8,12 +8,15 @@ import { pool } from '../db/pool.js'
 import {
   createFeatureDefinition,
   createRelease,
+  loadFeatureCohort,
+  loadFeatureCohorts,
   loadMobileCompatibility,
   loadReleaseAudit,
   loadReleases,
   ReleaseError,
   saveMobileCompatibility,
   saveReleaseNote,
+  updateFeatureCohort,
 } from '../releases/service.js'
 
 const router = Router()
@@ -26,6 +29,7 @@ const releaseReader = requireAnyPlatformPermission([
   'platform.releases.audit.read',
 ])
 const featureDrafter = requirePlatformPermission('platform.features.draft')
+const featureManager = requirePlatformPermission('platform.features.manage')
 const releaseManager = requirePlatformPermission('platform.releases.manage')
 const noteWriter = requireAnyPlatformPermission([
   'platform.releases.manage',
@@ -50,7 +54,9 @@ function route(handler) {
         return
       }
       if (error.code === '23505') {
-        sendJson(response, 409, { error: 'A release with this version already exists in that environment.' })
+        sendJson(response, 409, {
+          error: 'A record with the supplied identifier already exists.',
+        })
         return
       }
       next(error)
@@ -86,6 +92,41 @@ router.post(
       201,
       await createFeatureDefinition({
         actor,
+        input: request.body,
+        requestId: request.id,
+      }),
+    )
+  }),
+)
+
+router.get(
+  '/features/cohorts',
+  releaseReader,
+  route(async (_request, response) => {
+    sendJson(response, 200, await loadFeatureCohorts())
+  }),
+)
+
+router.get(
+  '/features/cohorts/:cohortKey',
+  featureManager,
+  route(async (request, response) => {
+    sendJson(response, 200, await loadFeatureCohort(request.params.cohortKey))
+  }),
+)
+
+router.put(
+  '/features/cohorts/:cohortKey',
+  requireCsrf,
+  featureManager,
+  route(async (request, response) => {
+    const actor = await resolveActor(request)
+    sendJson(
+      response,
+      200,
+      await updateFeatureCohort({
+        actor,
+        cohortKey: request.params.cohortKey,
         input: request.body,
         requestId: request.id,
       }),

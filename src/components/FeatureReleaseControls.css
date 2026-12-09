@@ -101,6 +101,30 @@
   font-weight: 650;
 }
 
+.release-cohort-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release-cohort-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid #ebe7f0;
+  border-radius: 8px;
+  color: #706a7b;
+  font-size: 11px;
+}
+
+.release-cohort-list code {
+  color: #4a3b60;
+}
+
 .release-status-pill.is-active {
   border-color: #cce8d5;
   background: #edf8f0;

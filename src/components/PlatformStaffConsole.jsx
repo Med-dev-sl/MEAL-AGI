@@ -98,7 +98,6 @@ function PlatformStaffConsole() {
                 'platform.config.activate',
                 'platform.config.rollback',
                 'platform.config.approve',
-                'platform.features.manage',
                 'platform.config.audit.read',
               ].includes(permission),
             ) && (

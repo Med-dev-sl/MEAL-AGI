@@ -9,6 +9,9 @@ const featureKeyPattern = /^[a-z][a-z0-9_.-]{2,79}$/
 const permissionPattern = /^[a-z][a-z0-9_.:-]{2,120}$/
 const entitlementPattern = /^[a-z][a-z0-9_.-]{2,120}$/
 const versionPattern = /^\d{1,4}(?:\.\d{1,4}){1,2}(?:[-+][0-9A-Za-z.-]{1,40})?$/
+const mobileVersionPattern = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
+const uuidPattern =
+  /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
 const environmentsList = ['development', 'staging', 'production']
 
 export class ReleaseError extends Error {
@@ -203,15 +206,16 @@ export async function createFeatureDefinition({ actor, input, requestId }) {
     }
     await client.query(
       `INSERT INTO feature_flags
-        (key, name, description, owner_module, status, protected,
+        (key, name, description, owner_module, owner_platform_user_id, status, protected,
          linked_reference, risk_level, supported_clients,
          required_entitlement, required_permission, default_states)
-       VALUES ($1, $2, $3, $4, 'active', FALSE, $5, $6, $7, $8, $9, $10)`,
+       VALUES ($1, $2, $3, $4, $5, 'active', FALSE, $6, $7, $8, $9, $10, $11)`,
       [
         key,
         name,
         description,
         ownerModule,
+        actor.platformUserId,
         linkedReference || null,
         riskLevel,
         supportedClients,
@@ -256,6 +260,129 @@ export async function createFeatureDefinition({ actor, input, requestId }) {
   })
 }
 
+export async function loadFeatureCohorts() {
+  const { rows } = await pool.query(
+    `SELECT c.cohort_key AS "cohortKey",
+        COUNT(m.organization_id)::INT AS "organizationCount",
+        c.created_at AS "createdAt", c.updated_at AS "updatedAt"
+     FROM feature_cohorts c
+     LEFT JOIN feature_cohort_memberships m ON m.cohort_key = c.cohort_key
+     GROUP BY c.cohort_key
+     ORDER BY c.cohort_key`,
+  )
+  return { cohorts: rows }
+}
+
+export async function loadFeatureCohort(cohortKey) {
+  const key = text(cohortKey, 'Cohort name', 120)
+  const { rows } = await pool.query(
+    `SELECT organization_id::TEXT AS id
+     FROM feature_cohort_memberships
+     WHERE cohort_key = $1
+     ORDER BY organization_id`,
+    [key],
+  )
+  const cohortResult = await pool.query(
+    'SELECT 1 FROM feature_cohorts WHERE cohort_key = $1',
+    [key],
+  )
+  if (!cohortResult.rows.length) throw new ReleaseError('Feature cohort was not found.', 404)
+  return { cohortKey: key, organizationIds: rows.map((row) => row.id) }
+}
+
+export async function updateFeatureCohort({
+  actor,
+  cohortKey,
+  input,
+  requestId,
+}) {
+  const key = text(cohortKey, 'Cohort name', 120)
+  const body = object(input, 'Feature cohort')
+  if (!Array.isArray(body.organizationIds) || body.organizationIds.length > 500) {
+    throw new ReleaseError('Organization IDs must be a list of up to 500 entries.')
+  }
+  const organizationIds = body.organizationIds.map((id) => {
+    if (typeof id !== 'string' || !uuidPattern.test(id)) {
+      throw new ReleaseError('Organization IDs contain an invalid identifier.')
+    }
+    return id
+  })
+  if (new Set(organizationIds).size !== organizationIds.length) {
+    throw new ReleaseError('Organization IDs must not contain duplicates.')
+  }
+  const reason = requireReason(body.reason)
+
+  return inTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO feature_cohorts (cohort_key, created_by_platform_user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (cohort_key) DO UPDATE SET
+         updated_at = NOW()`,
+      [key, actor.platformUserId],
+    )
+    await client.query(
+      'SELECT cohort_key FROM feature_cohorts WHERE cohort_key = $1 FOR UPDATE',
+      [key],
+    )
+    if (organizationIds.length) {
+      const { rows } = await client.query(
+        'SELECT COUNT(*)::INT AS count FROM organizations WHERE id = ANY($1::UUID[])',
+        [organizationIds],
+      )
+      if (rows[0].count !== organizationIds.length) {
+        throw new ReleaseError('One or more organizations were not found.')
+      }
+    }
+    const productionRollout = await client.query(
+      `SELECT 1 FROM feature_rollouts
+       WHERE cohort = $1 AND environment = 'production'
+         AND status IN ('active', 'scheduled')
+         AND (expires_at IS NULL OR expires_at > NOW())
+       LIMIT 1`,
+      [key],
+    )
+    if (productionRollout.rows.length) {
+      throw new ReleaseError(
+        'Pause production rollouts using this cohort before changing its membership.',
+        409,
+        'production_rollout_uses_cohort',
+      )
+    }
+    const beforeResult = await client.query(
+      'SELECT COUNT(*)::INT AS count FROM feature_cohort_memberships WHERE cohort_key = $1',
+      [key],
+    )
+    await client.query(
+      'DELETE FROM feature_cohort_memberships WHERE cohort_key = $1',
+      [key],
+    )
+    if (organizationIds.length) {
+      await client.query(
+        `INSERT INTO feature_cohort_memberships
+          (cohort_key, organization_id, created_by_platform_user_id)
+          SELECT $1, org.organization_id, $3
+          FROM unnest($2::UUID[]) AS org(organization_id)`,
+        [key, organizationIds, actor.platformUserId],
+      )
+    }
+    await client.query(
+      'UPDATE feature_cohorts SET updated_at = NOW() WHERE cohort_key = $1',
+      [key],
+    )
+    await writeAudit(client, {
+      actor,
+      action: 'feature_cohort_membership_updated',
+      targetType: 'cohort',
+      targetId: key,
+      before: { organizationCount: beforeResult.rows[0].count },
+      after: { organizationCount: organizationIds.length },
+      reason,
+      requestId,
+    })
+    return { cohortKey: key, organizationCount: organizationIds.length }
+  })
+}
+
 export async function loadReleases() {
   const { rows } = await pool.query(
     `SELECT r.id::TEXT AS id, r.version, r.build_ref AS "buildRef",
@@ -275,6 +402,11 @@ export async function loadReleases() {
         n.audience, n.locale, n.version, n.content, n.status,
         n.published_at AS "publishedAt"
      FROM release_notes n
+     WHERE n.release_id IN (
+       SELECT id FROM platform_releases
+       ORDER BY created_at DESC, id DESC
+       LIMIT 100
+     )
      ORDER BY n.release_id, n.audience, n.locale, n.version DESC`,
   )
   return {
@@ -397,8 +529,8 @@ export async function loadMobileCompatibility() {
 }
 
 function parsedVersion(value) {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value)
-  return match ? match.slice(1).map(Number) : null
+  const match = mobileVersionPattern.exec(value)
+  return match ? value.split('.').map(Number) : null
 }
 
 function compareVersions(left, right) {
@@ -421,7 +553,10 @@ export async function saveMobileCompatibility({ actor, input, requestId }) {
   }
   const latestVersion = text(body.latestVersion, 'Latest version', 40)
   const minimumVersion = text(body.minimumVersion, 'Minimum version', 40)
-  if (!versionPattern.test(latestVersion) || !versionPattern.test(minimumVersion)) {
+  if (
+    !mobileVersionPattern.test(latestVersion) ||
+    !mobileVersionPattern.test(minimumVersion)
+  ) {
     throw new ReleaseError('Mobile versions must use a valid numeric version format.')
   }
   if (compareVersions(minimumVersion, latestVersion) > 0) {

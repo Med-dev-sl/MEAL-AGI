@@ -41,10 +41,8 @@ VALUES
   ('release_manager', 'platform.releases.publish_notes'),
   ('release_manager', 'platform.releases.audit.read'),
   ('release_manager', 'platform.features.manage'),
-  ('release_manager', 'platform.config.read'),
   ('feature_owner', 'platform.features.read'),
   ('feature_owner', 'platform.features.draft'),
-  ('feature_owner', 'platform.config.read'),
   ('security_approver', 'platform.features.read'),
   ('security_approver', 'platform.releases.audit.read'),
   ('security_auditor', 'platform.features.read'),
@@ -108,8 +106,21 @@ CREATE TABLE feature_dependencies (
   CHECK (dependency_key IS NULL OR dependency_key <> feature_key)
 );
 
+CREATE TABLE feature_cohorts (
+  cohort_key TEXT PRIMARY KEY CHECK (char_length(cohort_key) BETWEEN 1 AND 120),
+  created_by_platform_user_id UUID REFERENCES platform_users (id) ON DELETE RESTRICT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO feature_cohorts (cohort_key)
+SELECT DISTINCT cohort
+FROM feature_rollouts
+WHERE cohort IS NOT NULL AND char_length(cohort) BETWEEN 1 AND 120
+ON CONFLICT DO NOTHING;
+
 CREATE TABLE feature_cohort_memberships (
-  cohort_key TEXT NOT NULL CHECK (char_length(cohort_key) BETWEEN 1 AND 120),
+  cohort_key TEXT NOT NULL REFERENCES feature_cohorts (cohort_key) ON DELETE RESTRICT,
   organization_id UUID NOT NULL REFERENCES organizations (id) ON DELETE RESTRICT,
   created_by_platform_user_id UUID REFERENCES platform_users (id) ON DELETE RESTRICT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -180,7 +191,7 @@ CREATE TABLE release_audit_events (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   actor_platform_user_id UUID REFERENCES platform_users (id) ON DELETE RESTRICT,
   action TEXT NOT NULL CHECK (char_length(action) BETWEEN 1 AND 100),
-  target_type TEXT NOT NULL CHECK (target_type IN ('feature', 'release', 'release_note', 'mobile_compatibility')),
+  target_type TEXT NOT NULL CHECK (target_type IN ('feature', 'cohort', 'release', 'release_note', 'mobile_compatibility')),
   target_id TEXT NOT NULL CHECK (char_length(target_id) BETWEEN 1 AND 200),
   before_json JSONB,
   after_json JSONB,

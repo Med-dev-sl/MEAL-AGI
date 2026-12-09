@@ -303,12 +303,11 @@ function PlatformConfiguration({ featureOnly = false }) {
     if (requestFilters.q.trim()) params.set('q', requestFilters.q.trim())
     if (requestFilters.status) params.set('status', requestFilters.status)
     if (requestFilters.kind) params.set('kind', requestFilters.kind)
-    const result = await requestJson(
-      `/api/v1/platform/config/change-requests?${params}`,
-    )
+    if (featureOnly) params.set('scope', 'features')
+    const result = await requestJson(`/api/v1/platform/config/change-requests?${params}`)
     setRequests(result.requests)
     setRequestPagination(result.pagination)
-  }, [requestFilters, requestPage])
+  }, [featureOnly, requestFilters, requestPage])
 
   const loadAudit = useCallback(async () => {
     const params = new URLSearchParams({
@@ -327,12 +326,18 @@ function PlatformConfiguration({ featureOnly = false }) {
     try {
       const [catalogueResult, featureResult, requestResult, stepUpResult, meResult] =
         await Promise.all([
-          requestJson(
-            `/api/v1/platform/config/catalogue?environment=${encodeURIComponent(environment)}`,
-          ),
+          featureOnly
+            ? Promise.resolve(null)
+            : requestJson(
+                `/api/v1/platform/config/catalogue?environment=${encodeURIComponent(environment)}`,
+              ),
           requestJson('/api/v1/platform/features'),
-          requestJson('/api/v1/platform/config/change-requests?pageSize=100'),
-          requestJson('/api/v1/platform/config/step-up'),
+          requestJson(
+            `/api/v1/platform/config/change-requests?pageSize=100${featureOnly ? '&scope=features' : ''}`,
+          ),
+          featureOnly
+            ? Promise.resolve({ verified: false, expiresAt: null })
+            : requestJson('/api/v1/platform/config/step-up'),
           requestJson('/api/auth/me').catch(() => null),
         ])
       setCatalogue(catalogueResult)
@@ -347,7 +352,7 @@ function PlatformConfiguration({ featureOnly = false }) {
     } finally {
       setLoading(false)
     }
-  }, [environment])
+  }, [environment, featureOnly])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -784,6 +789,11 @@ function PlatformConfiguration({ featureOnly = false }) {
         'platform.features.rollback',
       ].includes(permission),
     )
+  const canDraftFeatureFlags =
+    currentUser?.role === 'superadmin' ||
+    currentUser?.permissions?.some((permission) =>
+      ['platform.features.draft', 'platform.features.manage'].includes(permission),
+    )
 
   return (
     <div className="platform-users platform-config">
@@ -1026,12 +1036,14 @@ function PlatformConfiguration({ featureOnly = false }) {
           busy={busy}
           canApprove={canApprove}
           canManageFeatureFlags={canManageFeatureFlags}
+          canDraftFeatureFlags={canDraftFeatureFlags}
           editableFlags={editableFlags}
           flags={flags}
           featureState={featureState}
           killDraft={killDraft}
           onKill={startKillSwitch}
           onRollout={startRollout}
+          onDraftRollout={draftRolloutRequest}
           onSaveKill={saveKillSwitch}
           onSaveRollout={saveRollout}
           patchRolloutDraft={patchRolloutDraft}
@@ -1858,12 +1870,14 @@ function FeatureRolloutTab({
   busy,
   canApprove,
   canManageFeatureFlags,
+  canDraftFeatureFlags,
   editableFlags,
   featureState,
   flags,
   killDraft,
   onKill,
   onRollout,
+  onDraftRollout,
   onSaveKill,
   onSaveRollout,
   patchRolloutDraft,
@@ -1875,14 +1889,16 @@ function FeatureRolloutTab({
   const approvalOptions = requests.filter(
     (request) =>
       request.kind === 'feature_rollout' &&
-      request.status === 'validated' &&
-      canApprove(request),
+      ['validated', 'active', 'scheduled'].includes(request.status) &&
+      request.requiresApproval &&
+      request.approvals?.some((approval) => approval.decision === 'approved'),
   )
   const killOptions = requests.filter(
     (request) =>
       request.kind === 'kill_switch' &&
-      request.status === 'validated' &&
-      canApprove(request),
+      ['validated', 'active', 'scheduled'].includes(request.status) &&
+      request.requiresApproval &&
+      request.approvals?.some((approval) => approval.decision === 'approved'),
   )
   return (
     <section className="config-panel">
@@ -1906,8 +1922,7 @@ function FeatureRolloutTab({
           <h3>Configure rollout · {rolloutDraft.name}</h3>
           <p>
             Choose one targeting mode. Production rollouts above zero must have an
-            expiry. A 100% production rollout needs a separate approved change
-            request.
+            expiry. High-risk rollouts need a separate approved change request.
           </p>
           <div className="config-form-grid">
             <label className="config-field">
@@ -1977,7 +1992,7 @@ function FeatureRolloutTab({
               />
             </label>
             <label className="config-field config-field-wide">
-              <span>Approved change request (for a 100% production rollout)</span>
+              <span>Approved change request (for a high-risk rollout)</span>
               <select
                 onChange={(event) => patchRolloutDraft({ changeRequestId: event.target.value })}
                 value={rolloutDraft.changeRequestId}
@@ -1992,13 +2007,25 @@ function FeatureRolloutTab({
             </label>
           </div>
           <div className="config-request-actions">
-            <button
-              className="pum-primary-button"
-              disabled={busy === 'rollout'}
-              type="submit"
-            >
-              {busy === 'rollout' ? 'Saving…' : 'Save rollout'}
-            </button>
+            {canManageFeatureFlags && (
+              <button
+                className="pum-primary-button"
+                disabled={busy === 'rollout'}
+                type="submit"
+              >
+                {busy === 'rollout' ? 'Saving…' : 'Save rollout'}
+              </button>
+            )}
+            {canDraftFeatureFlags && (
+              <button
+                className="pum-secondary-button"
+                disabled={busy === 'rollout-draft'}
+                onClick={onDraftRollout}
+                type="button"
+              >
+                {busy === 'rollout-draft' ? 'Creating draft…' : 'Create draft request'}
+              </button>
+            )}
             <button
               className="pum-secondary-button"
               onClick={() => setRolloutDraft(null)}
@@ -2120,7 +2147,7 @@ function FeatureRolloutTab({
                     </div>
                     <button
                       className="config-link-button"
-                      disabled={!canManageFeatureFlags}
+                      disabled={!canManageFeatureFlags && !canDraftFeatureFlags}
                       onClick={() => onRollout(flag, env)}
                       type="button"
                     >

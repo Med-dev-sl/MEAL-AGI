@@ -6,7 +6,7 @@ const defaultForm = {
   country: '',
   owner: { name: '', email: '' },
   operationalContact: { name: '', email: '' },
-  planName: '',
+  planVersionId: '',
   primaryColor: '#43266B',
   accentColor: '#DF896C',
 }
@@ -26,7 +26,7 @@ function makeInitialForm(organization) {
       name: operationalContact?.name ?? '',
       email: operationalContact?.email ?? '',
     },
-    planName: organization.planName ?? '',
+    planVersionId: '',
     primaryColor: organization.primaryColor ?? '#43266B',
     accentColor: organization.accentColor ?? '#DF896C',
   }
@@ -55,6 +55,47 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
   const [logoError, setLogoError] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [plans, setPlans] = useState([])
+  const [loadingPlans, setLoadingPlans] = useState(false)
+  const activePlans = plans.filter(
+    (plan) =>
+      plan.status === 'active' &&
+      plan.versionStatus === 'active' &&
+      typeof plan.versionId === 'string',
+  )
+
+  useEffect(() => {
+    if (organization) return undefined
+
+    let active = true
+    const controller = new AbortController()
+    setLoadingPlans(true)
+    fetch('/api/v1/platform/plans', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const result = await response.json()
+        if (!response.ok) {
+          throw new Error(result.error ?? 'Could not load active plans.')
+        }
+        if (active) setPlans(result.plans)
+      })
+      .catch((loadError) => {
+        if (active && loadError.name !== 'AbortError') {
+          setError(loadError.message || 'Could not load active plans.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingPlans(false)
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [organization])
 
   useEffect(
     () => () => {
@@ -107,6 +148,10 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
 
     try {
       const csrfToken = await getCsrfToken()
+      const { planVersionId, ...organizationDetails } = form
+      const body = organization
+        ? organizationDetails
+        : { ...organizationDetails, planVersionId }
       const response = await fetch(
         organization
           ? `/api/v1/platform/organizations/${organization.id}`
@@ -118,7 +163,7 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
             'Content-Type': 'application/json',
             'X-CSRF-Token': csrfToken,
           },
-          body: JSON.stringify(form),
+          body: JSON.stringify(body),
         },
       )
       if (!response.ok) {
@@ -309,19 +354,39 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
         <fieldset>
           <legend>Plan and branding</legend>
           <div className="org-form-grid org-branding-grid">
-            <label>
-              Initial plan
-              <input
-                maxLength="80"
-                onChange={(event) => updateField('planName', event.target.value)}
-                placeholder="e.g. Pilot"
-                required
-                value={form.planName}
-              />
-              <span className="org-field-help">
-                Plan catalog and limits will be managed in Plans and usage.
-              </span>
-            </label>
+            {organization ? (
+              <label>
+                Current plan
+                <input readOnly value={organization.planName || 'Unassigned'} />
+                <span className="org-field-help">
+                  Change plan assignments in Plans and usage to keep changes dated and audited.
+                </span>
+              </label>
+            ) : (
+              <label>
+                Initial plan
+                <select
+                  onChange={(event) => updateField('planVersionId', event.target.value)}
+                  required
+                  value={form.planVersionId}
+                >
+                  <option value="">
+                    {loadingPlans ? 'Loading plans…' : 'Select an active plan'}
+                  </option>
+                  {activePlans.map((plan) => (
+                    <option key={plan.versionId} value={plan.versionId}>
+                      {plan.name} · version {plan.version}
+                    </option>
+                  ))}
+                </select>
+                <span className="org-field-help">
+                  Organization access is based on this active plan version.
+                  {activePlans.length === 0 && !loadingPlans
+                    ? ' Create and activate plans in Plans and usage first.'
+                    : ''}
+                </span>
+              </label>
+            )}
 
             <div className="org-brand-controls">
               <ColorControl
@@ -395,7 +460,11 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
           >
             Cancel
           </button>
-          <button className="org-primary-button" disabled={saving} type="submit">
+          <button
+            className="org-primary-button"
+            disabled={saving || (!organization && (loadingPlans || activePlans.length === 0))}
+            type="submit"
+          >
             {saving
               ? 'Saving…'
               : organization

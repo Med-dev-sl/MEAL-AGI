@@ -10,6 +10,7 @@ import {
   parseOllamaOutput,
 } from './ollama.js'
 import { evaluateFeatureFlag } from '../features/service.js'
+import { getOrganizationPlanAccess } from '../plans/access.js'
 
 export const INTEGRATION_ENVIRONMENTS = ['development', 'staging', 'production']
 export const INTEGRATION_STEP_UP_MINUTES = 10
@@ -2092,19 +2093,7 @@ export async function loadPlatformAiState() {
 }
 
 async function organizationPlanEntitlement(client, organizationId) {
-  const { rows } = await client.query(
-    `SELECT COALESCE(pv.entitlements_json, pv2.entitlements_json, '{}'::JSONB)
-        AS entitlements
-     FROM organization_plan_assignments a
-     LEFT JOIN plan_versions pv ON pv.id = a.plan_version_id
-     LEFT JOIN plans p ON p.name = a.plan_name
-     LEFT JOIN plan_versions pv2 ON pv2.id = p.current_version_id
-     WHERE a.organization_id = $1 AND a.status = 'active'
-       AND (a.effective_to IS NULL OR a.effective_to >= CURRENT_DATE)
-     ORDER BY a.effective_from DESC, a.id DESC LIMIT 1`,
-    [organizationId],
-  )
-  const entitlements = rows[0]?.entitlements ?? {}
+  const { entitlements } = await getOrganizationPlanAccess(client, organizationId)
   return {
     aiEntitled: entitlements.ai_assisted_draft_briefs === true,
     entitlements,

@@ -130,6 +130,15 @@ Enterprise** as active plans (each with version 1, entitlements, and meter
 limits). The seed is idempotent: plans with the same name are skipped, and
 existing plans are never overwritten. Pass `-- --draft` to create them as
 drafts for review, or `-- --email=<superadmin>` to choose the audit actor.
+On the deployed platform, a superadmin can create the tiers from the catalog
+header. Organization setup requires selecting an active plan version and pins
+that version to the organization; subsequent plan changes go through
+Organization assignments so they remain dated and audited. The AI assistant is
+the only currently connected feature entitlement enforced by application
+services. Other catalog entitlements do not enable modules that are not yet
+connected, and usage limits remain configuration metadata rather than enforced
+quotas. Legacy assignments without a plan version fail closed for entitlement
+checks and should be reassigned from Organization assignments.
 
 Usage events have an idempotent server-side recording helper at
 `server/usage/record-event.js`, with aggregate, adjustment, override, and alert

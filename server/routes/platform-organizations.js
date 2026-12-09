@@ -54,7 +54,7 @@ const logoUpload = multer({
   },
 })
 
-function parseOrganizationInput(body) {
+function parseOrganizationInput(body, { includePlanVersion = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new OrganizationInputError('Organization details are required.')
   }
@@ -65,10 +65,10 @@ function parseOrganizationInput(body) {
     'country',
     'owner',
     'operationalContact',
-    'planName',
     'primaryColor',
     'accentColor',
   ])
+  if (includePlanVersion) allowedFields.add('planVersionId')
   if (Object.keys(body).some((field) => !allowedFields.has(field))) {
     throw new OrganizationInputError('Organization details contain an unsupported field.')
   }
@@ -108,6 +108,14 @@ function parseOrganizationInput(body) {
     return color.toUpperCase()
   }
 
+  const planVersionId = body.planVersionId
+  if (
+    includePlanVersion &&
+    (typeof planVersionId !== 'string' || !uuidPattern.test(planVersionId))
+  ) {
+    throw new OrganizationInputError('Select an active organization plan.')
+  }
+
   return {
     displayName: readText(body.displayName, 'Organization name', 120),
     legalName: readText(body.legalName, 'Legal name', 160, false),
@@ -117,7 +125,7 @@ function parseOrganizationInput(body) {
       body.operationalContact,
       'Operational contact',
     ),
-    planName: readText(body.planName, 'Plan name', 80),
+    ...(includePlanVersion ? { planVersionId } : {}),
     primaryColor: readColor(body.primaryColor, 'Primary color', '#43266B'),
     accentColor: readColor(body.accentColor, 'Accent color', '#DF896C'),
   }
@@ -145,7 +153,6 @@ function toOrganizationMetadata(input) {
     displayName: input.displayName,
     legalName: input.legalName,
     country: input.country,
-    planName: input.planName,
     primaryColor: input.primaryColor,
     accentColor: input.accentColor,
   }
@@ -299,7 +306,7 @@ router.post(
   async (request, response, next) => {
     let input
     try {
-      input = parseOrganizationInput(request.body)
+      input = parseOrganizationInput(request.body, { includePlanVersion: true })
     } catch (error) {
       if (sendInputError(error, response)) return
       next(error)
@@ -309,9 +316,29 @@ router.post(
     const id = randomUUID()
     const slug = organizationSlug(input.displayName, id)
     const client = await pool.connect()
+    let assignedPlan
 
     try {
       await client.query('BEGIN')
+      const planResult = await client.query(
+        `SELECT p.name AS "planName", pv.id AS "planVersionId",
+            pv.version AS "planVersion", pv.limits_json AS limits
+         FROM plans p
+         JOIN plan_versions pv ON pv.id = p.current_version_id
+         WHERE pv.id = $1 AND p.status = 'active' AND pv.status = 'active'
+           AND pv.effective_from <= CURRENT_DATE
+           AND (pv.effective_to IS NULL OR pv.effective_to >= CURRENT_DATE)
+         FOR SHARE OF p, pv`,
+        [input.planVersionId],
+      )
+      assignedPlan = planResult.rows[0]
+      if (!assignedPlan) {
+        await client.query('ROLLBACK')
+        response.status(409).json({
+          error: 'Select a currently active plan version before creating the organization.',
+        })
+        return
+      }
       await client.query(
         `INSERT INTO organizations (id, slug, display_name, legal_name, country)
          VALUES ($1, $2, $3, $4, $5)`,
@@ -331,9 +358,30 @@ router.post(
       )
       await client.query(
         `INSERT INTO organization_plan_assignments
-          (organization_id, plan_name, assigned_by)
-         VALUES ($1, $2, $3)`,
-        [id, input.planName, request.user.id],
+          (organization_id, plan_name, plan_version_id, status, effective_from,
+           limits_json, assigned_by)
+         VALUES ($1, $2, $3, 'active', CURRENT_DATE, $4, $5)`,
+        [
+          id,
+          assignedPlan.planName,
+          assignedPlan.planVersionId,
+          assignedPlan.limits,
+          request.user.id,
+        ],
+      )
+      await client.query(
+        `INSERT INTO plan_change_events
+          (id, organization_id, new_plan_version_id, effective_at, actor_id,
+           reason, request_id, notification_status)
+         VALUES ($1, $2, $3, NOW(), $4, $5, $6, 'not_configured')`,
+        [
+          randomUUID(),
+          id,
+          assignedPlan.planVersionId,
+          request.user.id,
+          'Initial plan assignment on organization creation.',
+          request.id,
+        ],
       )
       await client.query(
         `INSERT INTO organization_branding
@@ -344,7 +392,13 @@ router.post(
       await writeAuditEvent(client, request, {
         action: 'organization.created',
         organizationId: id,
-        after: { ...toOrganizationMetadata(input), slug, status: 'pending_setup' },
+        after: {
+          ...toOrganizationMetadata(input),
+          planName: assignedPlan.planName,
+          planVersion: assignedPlan.planVersion,
+          slug,
+          status: 'pending_setup',
+        },
       })
       await client.query('COMMIT')
     } catch (error) {
@@ -375,7 +429,8 @@ router.post(
         displayName: input.displayName,
         country: input.country,
         status: 'pending_setup',
-        planName: input.planName,
+        planName: assignedPlan.planName,
+        planVersion: assignedPlan.planVersion,
         primaryColor: input.primaryColor,
         accentColor: input.accentColor,
         hasLogo: false,
@@ -667,7 +722,7 @@ router.patch(
         return
       }
       const before = current
-      const after = { ...toOrganizationMetadata(input), status: current.status }
+      const after = { ...toOrganizationMetadata(input), planName: current.planName, status: current.status }
 
       await client.query(
         `UPDATE organizations SET display_name = $2, legal_name = $3,
@@ -688,20 +743,6 @@ router.patch(
           input.operationalContact.email,
         ],
       )
-      if (current.planName !== input.planName) {
-        await client.query(
-          `UPDATE organization_plan_assignments
-           SET status = 'ended', effective_to = CURRENT_DATE
-           WHERE organization_id = $1 AND status = 'active'`,
-          [id],
-        )
-        await client.query(
-          `INSERT INTO organization_plan_assignments
-            (organization_id, plan_name, assigned_by)
-           VALUES ($1, $2, $3)`,
-          [id, input.planName, request.user.id],
-        )
-      }
       await client.query(
         `INSERT INTO organization_branding
           (organization_id, primary_color, accent_color)

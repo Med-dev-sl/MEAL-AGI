@@ -223,6 +223,8 @@ function OrganizationWorkspace() {
   }
   const planLimits = workspace.limits ?? {}
   const usage = workspace.usage ?? {}
+  const hasAiEntitlement =
+    workspace.entitlements?.ai_assisted_draft_briefs === true
   const entitlements = Object.entries(workspace.entitlements ?? {})
     .filter(([, enabled]) => enabled === true)
     .map(([key]) => key.replaceAll('_', ' '))
@@ -259,7 +261,7 @@ function OrganizationWorkspace() {
           <a href="#organization"><span>◎</span> Organization</a>
           <a href="#usage"><span>▤</span> Plan &amp; usage</a>
           <a href="#tools"><span>✳</span> MEAL tools</a>
-          {workspace.contactType === 'owner' && (
+          {workspace.contactType === 'owner' && hasAiEntitlement && (
             <a href="/organization/ai-assistant"><span>✦</span> AI assistant</a>
           )}
         </nav>
@@ -488,7 +490,11 @@ function OrganizationWorkspace() {
                 </div>
                 <span className="ngo-plan-mark">↗</span>
               </div>
-              <h3>{workspace.planName ?? 'No active plan assigned'}</h3>
+              <h3>
+                {workspace.planVersionId
+                  ? workspace.planName
+                  : 'No active plan assigned'}
+              </h3>
               {workspace.planVersion && (
                 <p className="ngo-country">Version {workspace.planVersion}</p>
               )}
@@ -516,8 +522,10 @@ function OrganizationWorkspace() {
                   <ul>{entitlements.map((entitlement) => <li key={entitlement}>{entitlement}</li>)}</ul>
                 </details>
               )}
-              {!workspace.planName && (
-                <p className="ngo-note">Contact your platform administrator if you expected a plan assignment.</p>
+              {!workspace.planVersionId && (
+                <p className="ngo-note">
+                  Contact your platform administrator to assign an active plan version before accessing plan-based features.
+                </p>
               )}
             </section>
           </div>
@@ -534,14 +542,20 @@ function OrganizationWorkspace() {
                 <span className="ngo-tool-icon">✦</span>
                 <div>
                   <span className="ngo-tool-status">
-                    {workspace.aiOptedIn ? 'Organization opt-in enabled' : 'Optional · owner controlled'}
+                    {!hasAiEntitlement
+                      ? 'Not included in this plan'
+                      : workspace.aiOptedIn
+                        ? 'Organization opt-in enabled'
+                        : 'Optional · owner controlled'}
                   </span>
                   <h3>AI-assisted narrative review</h3>
                   <p>
                     Prepare summaries and draft findings from approved narrative, subject to your plan and platform safeguards.
                   </p>
-                  {workspace.contactType === 'owner' ? (
+                  {workspace.contactType === 'owner' && hasAiEntitlement ? (
                     <a href="/organization/ai-assistant">Open AI assistant <span aria-hidden="true">→</span></a>
+                  ) : workspace.contactType === 'owner' ? (
+                    <span className="ngo-tool-restricted">This feature is not included in the assigned plan</span>
                   ) : (
                     <span className="ngo-tool-restricted">Available to the organization owner</span>
                   )}

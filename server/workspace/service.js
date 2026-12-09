@@ -36,7 +36,8 @@ export async function loadOrganizationWorkspaces(actor) {
          branding.logo_updated_at AS "logoUpdatedAt",
          (branding.logo_data IS NOT NULL) AS "hasLogo",
          plan."planName", plan."planVersion", plan."planDescription",
-         plan."planStatus", plan."effectiveFrom", plan."effectiveTo",
+         plan."planVersionId", plan."planStatus",
+         plan."effectiveFrom", plan."effectiveTo",
          COALESCE(plan.entitlements, '{}'::JSONB) AS entitlements,
          COALESCE(plan.limits, '{}'::JSONB) AS limits,
          usage.metrics AS usage,
@@ -52,6 +53,7 @@ export async function loadOrganizationWorkspaces(actor) {
      LEFT JOIN organization_branding branding ON branding.organization_id = o.id
      LEFT JOIN LATERAL (
        SELECT COALESCE(p.name, a.plan_name) AS "planName",
+           pv.id::TEXT AS "planVersionId",
            pv.version AS "planVersion", pv.description AS "planDescription",
            a.status AS "planStatus", a.effective_from AS "effectiveFrom",
            a.effective_to AS "effectiveTo",

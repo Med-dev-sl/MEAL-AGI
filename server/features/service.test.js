@@ -97,3 +97,19 @@ test('kill switches, inactive organizations, and missing entitlements fail close
     assert.deepEqual(result, { enabled: false, reason: expectedReason })
   }
 })
+
+test('an entitled organization can use a feature when its environment enables it', () => {
+  const result = evaluateFeatureState({
+    feature: {
+      ...activeFeature,
+      requiredEntitlement: 'ai_assisted_draft_briefs',
+      defaultStates: { ...activeFeature.defaultStates, production: true },
+    },
+    environment: 'production',
+    organizationId: 'org-1',
+    organizationActive: true,
+    entitlements: { ai_assisted_draft_briefs: true },
+  })
+
+  assert.deepEqual(result, { enabled: true, reason: 'environment_default' })
+})

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { pool } from '../db/pool.js'
+import { getOrganizationPlanAccess } from '../plans/access.js'
 
 const environments = new Set(['development', 'staging', 'production'])
 
@@ -138,24 +139,13 @@ export async function evaluateFeatureFlag({
   const row = rows[0]
   if (!row) return { enabled: false, reason: 'unknown_feature' }
 
-  const [organizationResult, planResult, dependenciesResult, cohortsResult] =
+  const [organizationResult, planAccess, dependenciesResult, cohortsResult] =
     await Promise.all([
       pool.query(
         'SELECT status FROM organizations WHERE id = $1',
         [organizationId],
       ),
-      pool.query(
-        `SELECT COALESCE(pv.entitlements_json, pv2.entitlements_json, '{}'::JSONB)
-            AS entitlements
-         FROM organization_plan_assignments a
-         LEFT JOIN plan_versions pv ON pv.id = a.plan_version_id
-         LEFT JOIN plans p ON p.name = a.plan_name
-         LEFT JOIN plan_versions pv2 ON pv2.id = p.current_version_id
-         WHERE a.organization_id = $1 AND a.status = 'active'
-           AND (a.effective_to IS NULL OR a.effective_to >= CURRENT_DATE)
-         ORDER BY a.effective_from DESC, a.id DESC LIMIT 1`,
-        [organizationId],
-      ),
+      getOrganizationPlanAccess(pool, organizationId),
       pool.query(
         `SELECT dependency_key AS "dependencyKey",
             required_entitlement AS "requiredEntitlement",
@@ -169,7 +159,7 @@ export async function evaluateFeatureFlag({
         [organizationId],
       ),
     ])
-  const entitlements = planResult.rows[0]?.entitlements ?? {}
+  const entitlements = planAccess.entitlements
   const dependencyStates = {}
 
   for (const dependency of dependenciesResult.rows) {

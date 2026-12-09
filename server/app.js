@@ -7,6 +7,7 @@ import { pool } from './db/pool.js'
 import { isProduction, sessionSecret } from './config.js'
 import adminRouter from './routes/admin.js'
 import authRouter from './routes/auth.js'
+import organizationAuthRouter from './routes/organization-auth.js'
 import healthRouter from './routes/health.js'
 import platformOrganizationsRouter from './routes/platform-organizations.js'
 import platformPlansRouter from './routes/platform-plans.js'
@@ -68,6 +69,7 @@ export function createApp() {
     }),
   )
   app.use('/api/auth', authRouter)
+  app.use('/api/organization-auth', organizationAuthRouter)
   app.use('/api/platform-auth', platformAuthRouter)
   app.use('/api/admin', adminRouter)
   app.use('/api/v1/platform/organizations', platformOrganizationsRouter)

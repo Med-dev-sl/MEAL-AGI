@@ -174,3 +174,37 @@ export async function sendPlatformInvitation({
     ],
   })
 }
+
+export async function sendOrganizationInvitation({
+  invitationId,
+  token,
+  email,
+  displayName,
+  organizationName,
+  roleName,
+  expiresAt,
+}) {
+  const invitationUrl = new URL(
+    `/organization/invitations/accept#invitation=${encodeURIComponent(invitationId)}&token=${encodeURIComponent(token)}`,
+    appBaseUrl,
+  ).toString()
+  const safeName = escapeHtml(displayName)
+  const safeOrganizationName = escapeHtml(organizationName)
+  const safeRole = escapeHtml(roleName)
+  const safeLink = escapeHtml(invitationUrl)
+  const expiryLabel = new Date(expiresAt).toUTCString()
+  return sendEmail({
+    idempotencyKey: invitationId,
+    to: email,
+    subject: 'MEAL AGI organization workspace invitation',
+    html: `<p>Hello ${safeName},</p>
+      <p>You have been invited to the <strong>${safeOrganizationName}</strong> MEAL AGI workspace as its ${safeRole}.</p>
+      <p><a href="${safeLink}">Accept your workspace invitation</a>, then verify this email address with the one-time code we send you. No password is required.</p>
+      <p>This invitation expires at ${escapeHtml(expiryLabel)}.</p>`,
+    text: `Hello ${displayName},\n\nYou have been invited to the ${organizationName} MEAL AGI workspace as its ${roleName}.\n\nAccept your workspace invitation: ${invitationUrl}\nThen verify this email address with the one-time code we send you. No password is required.\n\nThis invitation expires at ${expiryLabel}.`,
+    tags: [
+      { name: 'category', value: 'organization-invitation' },
+      { name: 'invitation_id', value: invitationId },
+    ],
+  })
+}

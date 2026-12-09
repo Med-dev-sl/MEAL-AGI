@@ -91,15 +91,19 @@ slugs are generated uniquely and remain immutable.
 Each organization may have a PNG, JPEG, or WebP logo up to 2 MB, a primary
 brand color, and an accent color. Logos are stored as binary organization
 branding data in PostgreSQL, validated by their file signatures, and served
-only through the superadmin-protected API. Organization changes and logo
-changes are recorded in platform audit events.
+only through the superadmin-protected API. Organization changes, logo changes,
+and owner/operational contact invitations are recorded in platform audit events.
 
 The directory shows account metadata only; it does not expose project records,
 form answers, feedback, or beneficiary information. New workspaces start in
-`Pending setup`. Owner invitation delivery is not configured yet, so the
-creation screen explicitly calls this out; invitations must use the approved
-onboarding process until delivery is implemented. Lifecycle changes,
-retention/closure workflows, and MFA enforcement are not part of this first
+`Pending setup`. When Resend is configured, creation sends separate invitations
+to the owner and operational contact; each recipient verifies the invited email
+with a single-use code before an `admin` or `member` account is provisioned.
+Invitations expire after 72 hours and can be resent from the organization
+profile. Delivery failures are shown to the superadmin and can be retried.
+Existing NGO accounts can sign in directly; platform-staff or superadmin email
+conflicts are rejected rather than promoted into an NGO account. Lifecycle
+changes, retention/closure workflows, and MFA enforcement are not part of this
 implementation.
 
 ## Superadmin Plans and Usage
@@ -298,6 +302,11 @@ matches an owner or operational contact. The dashboard can show organization
 status, plan and entitlements, and the latest available usage aggregates. A
 missing aggregate is shown as unmeasured rather than as zero. The organization
 owner can open the existing AI-assisted narrative review workflow.
+
+Organization contacts receive email invitations from the superadmin
+organization profile when Resend is configured. Accepting an invitation
+provisions the corresponding NGO account after a one-time email-code check.
+Public account creation remains disabled.
 
 Project management, form/submission processing, indicator reporting, and
 feedback workflows are not connected to this repository's data sources yet;

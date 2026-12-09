@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import multer from 'multer'
+import rateLimit from 'express-rate-limit'
 import { requireCsrf } from '../auth/csrf.js'
 import { requireSuperadmin } from '../auth/session.js'
 import { pool } from '../db/pool.js'
+import {
+  inviteOrganizationContact,
+  invitationSummary,
+  OrganizationInvitationError,
+} from '../organizations/invitations.js'
 
 const router = Router()
 const logoLimit = 2 * 1024 * 1024
@@ -25,6 +31,13 @@ const sortColumns = {
   status: 'o.status',
   country: 'o.country',
 }
+const invitationRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Organization invitation limit reached. Try again later.' },
+})
 
 class OrganizationInputError extends Error {}
 class LogoInputError extends Error {}
@@ -282,6 +295,7 @@ router.post(
   '/',
   requireSuperadmin,
   requireCsrf,
+  invitationRateLimit,
   async (request, response, next) => {
     let input
     try {
@@ -345,6 +359,15 @@ router.post(
       client.release()
     }
 
+    const invitations = await Promise.all(
+      ['owner', 'operational'].map((contactType) =>
+        inviteOrganizationContact({
+          organizationId: id,
+          contactType,
+          request,
+        }),
+      ),
+    )
     response.status(201).json({
       organization: {
         id,
@@ -357,8 +380,48 @@ router.post(
         accentColor: input.accentColor,
         hasLogo: false,
       },
-      invitationStatus: 'not_configured',
+      invitations,
+      invitationMessage: invitationSummary(invitations, { workspaceCreated: true }),
     })
+  },
+)
+
+router.post(
+  '/:id/invitations',
+  requireSuperadmin,
+  requireCsrf,
+  invitationRateLimit,
+  async (request, response, next) => {
+    const { id } = request.params
+    if (!uuidPattern.test(id)) {
+      response.status(404).json({ error: 'Organization was not found.' })
+      return
+    }
+
+    const contactType = request.body?.contactType
+    if (!['owner', 'operational'].includes(contactType)) {
+      response.status(400).json({ error: 'Choose an organization contact to invite.' })
+      return
+    }
+
+    try {
+      const invitation = await inviteOrganizationContact({
+        organizationId: id,
+        contactType,
+        request,
+      })
+      response.setHeader('Cache-Control', 'no-store')
+      response.json({
+        invitation,
+        message: invitationSummary([invitation]),
+      })
+    } catch (error) {
+      if (error instanceof OrganizationInvitationError) {
+        response.status(error.status).json({ error: error.message })
+        return
+      }
+      next(error)
+    }
   },
 )
 
@@ -485,7 +548,7 @@ router.get('/:id', requireSuperadmin, async (request, response) => {
     return
   }
 
-  const [organizationResult, contactsResult, activityResult] = await Promise.all([
+  const [organizationResult, contactsResult, activityResult, invitationsResult] = await Promise.all([
     pool.query(
       `SELECT o.id, o.slug, o.display_name AS "displayName",
           o.legal_name AS "legalName", o.country, o.status,
@@ -507,8 +570,17 @@ router.get('/:id', requireSuperadmin, async (request, response) => {
       [id],
     ),
     pool.query(
-      `SELECT contact_type AS type, name, email
-       FROM organization_contacts WHERE organization_id = $1`,
+      `SELECT c.contact_type AS type, c.name, c.email,
+          EXISTS (
+            SELECT 1 FROM users u
+            WHERE LOWER(u.email) = LOWER(c.email)
+              AND u.role IN ('admin', 'member')
+          ) AS "hasWorkspaceAccount",
+          EXISTS (
+            SELECT 1 FROM platform_users pu
+            WHERE LOWER(pu.work_email) = LOWER(c.email)
+          ) AS "hasPlatformAccount"
+       FROM organization_contacts c WHERE c.organization_id = $1`,
       [id],
     ),
     pool.query(
@@ -518,6 +590,18 @@ router.get('/:id', requireSuperadmin, async (request, response) => {
        FROM platform_audit_events
        WHERE resource_type = 'organization' AND resource_id = $1
        ORDER BY occurred_at DESC LIMIT 20`,
+      [id],
+    ),
+    pool.query(
+      `SELECT DISTINCT ON (contact_type)
+          id, contact_type AS "contactType", email,
+          CASE WHEN status = 'sent' AND expires_at <= NOW()
+            THEN 'expired' ELSE status END AS status,
+          expires_at AS "expiresAt", sent_at AS "sentAt",
+          accepted_at AS "acceptedAt", resend_count AS "resendCount"
+       FROM organization_invitations
+       WHERE organization_id = $1
+       ORDER BY contact_type, created_at DESC, id DESC`,
       [id],
     ),
   ])
@@ -531,6 +615,7 @@ router.get('/:id', requireSuperadmin, async (request, response) => {
     organization: {
       ...organizationResult.rows[0],
       contacts: contactsResult.rows,
+      invitations: invitationsResult.rows,
     },
     activity: activityResult.rows,
   })

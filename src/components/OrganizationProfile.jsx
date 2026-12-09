@@ -15,10 +15,21 @@ const actionLabels = {
   'organization.logo_removed': 'Organization logo removed',
 }
 
-function OrganizationProfile({ activity, onBack, onEdit, organization }) {
+function OrganizationProfile({
+  activity,
+  invitingContact,
+  invitations = [],
+  onBack,
+  onEdit,
+  onSendInvitation,
+  organization,
+}) {
   const owner = organization.contacts.find((contact) => contact.type === 'owner')
   const operationalContact = organization.contacts.find(
     (contact) => contact.type === 'operational',
+  )
+  const invitationsByType = Object.fromEntries(
+    invitations.map((invitation) => [invitation.contactType, invitation]),
   )
   const logoUrl = organization.hasLogo
     ? `/api/v1/platform/organizations/${organization.id}/logo?v=${encodeURIComponent(organization.logoUpdatedAt ?? '')}`
@@ -145,8 +156,23 @@ function OrganizationProfile({ activity, onBack, onEdit, organization }) {
             </div>
           </div>
           <div className="org-profile-contact-list">
-            <Contact label="Workspace owner" contact={owner} />
-            <Contact label="Operational contact" contact={operationalContact} />
+            <Contact
+              contact={owner}
+              invitation={invitationsByType.owner}
+              inviting={invitingContact === 'owner'}
+              label="Workspace owner"
+              onSendInvitation={() => onSendInvitation('owner')}
+            />
+            <Contact
+              contact={operationalContact}
+              invitation={invitationsByType.operational}
+              inviting={invitingContact === 'operational'}
+              label="Operational contact"
+              onSendInvitation={() => onSendInvitation('operational')}
+              sharedWithOwner={
+                owner?.email?.toLowerCase() === operationalContact?.email?.toLowerCase()
+              }
+            />
           </div>
         </section>
 
@@ -188,7 +214,33 @@ function OrganizationProfile({ activity, onBack, onEdit, organization }) {
   )
 }
 
-function Contact({ label, contact }) {
+function Contact({
+  contact,
+  invitation,
+  inviting,
+  label,
+  onSendInvitation,
+  sharedWithOwner = false,
+}) {
+  const currentInvitation =
+    invitation?.email?.toLowerCase() === contact?.email?.toLowerCase()
+      ? invitation
+      : null
+  const invitationLabels = {
+    pending: 'Invitation pending',
+    sent: 'Invitation sent',
+    delivery_failed: 'Delivery failed',
+    accepted: 'Invitation accepted',
+    expired: 'Invitation expired',
+    cancelled: 'Invitation cancelled',
+  }
+  const canInvite =
+    contact?.email &&
+    !contact.hasWorkspaceAccount &&
+    !contact.hasPlatformAccount &&
+    !sharedWithOwner &&
+    currentInvitation?.status !== 'accepted'
+
   return (
     <div className="org-profile-contact">
       <span>{label}</span>
@@ -197,6 +249,43 @@ function Contact({ label, contact }) {
         <a href={`mailto:${contact.email}`}>{contact.email}</a>
       ) : (
         <span>No email provided</span>
+      )}
+      {contact?.hasWorkspaceAccount && (
+        <span className="org-contact-account-status">Workspace account ready</span>
+      )}
+      {contact?.hasPlatformAccount && !contact?.hasWorkspaceAccount && (
+        <span className="org-contact-account-status">
+          Email is already assigned to a platform staff account
+        </span>
+      )}
+      {sharedWithOwner && !contact?.hasWorkspaceAccount && (
+        <span className="org-contact-account-status">
+          Uses the owner email; one invitation is sufficient
+        </span>
+      )}
+      {currentInvitation && !contact?.hasWorkspaceAccount && (
+        <span className={`org-invitation-status org-invitation-${currentInvitation.status}`}>
+          {invitationLabels[currentInvitation.status] ?? currentInvitation.status}
+          {currentInvitation.expiresAt &&
+            currentInvitation.status === 'sent' &&
+            ` · expires ${new Date(currentInvitation.expiresAt).toLocaleDateString()}`}
+        </span>
+      )}
+      {canInvite && (
+        <button
+          className="org-contact-invite-button"
+          disabled={inviting}
+          onClick={onSendInvitation}
+          type="button"
+        >
+          {inviting
+            ? 'Sending…'
+            : currentInvitation?.status === 'sent'
+              ? 'Resend invitation'
+              : currentInvitation?.status === 'delivery_failed'
+                ? 'Retry invitation'
+                : 'Send invitation'}
+        </button>
       )}
     </div>
   )

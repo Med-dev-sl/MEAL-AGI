@@ -168,7 +168,7 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
         }
       }
 
-      onSaved(organizationId, uploadError, result.invitationStatus)
+      onSaved(organizationId, uploadError, result.invitationMessage)
     } catch (submitError) {
       setError(submitError.message || 'Could not save this organization.')
     } finally {

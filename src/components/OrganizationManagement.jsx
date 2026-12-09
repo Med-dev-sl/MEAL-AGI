@@ -35,6 +35,7 @@ function OrganizationManagement() {
   const [loadingList, setLoadingList] = useState(true)
   const [loadingProfile, setLoadingProfile] = useState(false)
   const [savingError, setSavingError] = useState('')
+  const [invitingContact, setInvitingContact] = useState('')
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [reloadList, setReloadList] = useState(0)
@@ -132,7 +133,7 @@ function OrganizationManagement() {
     setView('profile')
   }
 
-  function handleSaved(id, logoError = '', invitationStatus = '') {
+  function handleSaved(id, logoError = '', invitationMessage = '') {
     setSelectedId(id)
     setSelected(null)
     setLoadingList(true)
@@ -140,10 +141,7 @@ function OrganizationManagement() {
     setLoadError('')
     setView('profile')
     setSavingError('')
-    const savedMessage =
-      invitationStatus === 'not_configured'
-        ? 'Workspace created as Pending setup. Owner invitation delivery is not configured; follow up through the approved onboarding process.'
-        : 'Organization details saved.'
+    const savedMessage = invitationMessage || 'Organization details saved.'
     setNotice(logoError ? `${savedMessage} Logo update failed: ${logoError}` : savedMessage)
     setReloadList((count) => count + 1)
     setReloadProfile((count) => count + 1)
@@ -155,6 +153,49 @@ function OrganizationManagement() {
     setSelected(null)
     setNotice('')
     setSavingError('')
+  }
+
+  async function sendInvitation(contactType) {
+    setInvitingContact(contactType)
+    setSavingError('')
+    setNotice('')
+    try {
+      const csrfResponse = await fetch('/api/auth/csrf', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+      const csrfResult = await csrfResponse.json()
+      if (!csrfResponse.ok) {
+        throw new Error(csrfResult.error ?? 'Could not start a secure invitation.')
+      }
+
+      const response = await fetch(
+        `/api/v1/platform/organizations/${selectedId}/invitations`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfResult.csrfToken,
+          },
+          body: JSON.stringify({ contactType }),
+        },
+      )
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Could not send the organization invitation.')
+      }
+      const deliveryError = result.invitation?.message
+      setNotice(
+        [result.message, deliveryError].filter(Boolean).join(' '),
+      )
+      setReloadProfile((count) => count + 1)
+      setReloadList((count) => count + 1)
+    } catch (error) {
+      setSavingError(error.message || 'Could not send the organization invitation.')
+    } finally {
+      setInvitingContact('')
+    }
   }
 
   function updateListFilter(setter, value) {
@@ -231,9 +272,12 @@ function OrganizationManagement() {
         ) : selected ? (
           <OrganizationProfile
             activity={activity}
+            invitingContact={invitingContact}
             onBack={returnToList}
             onEdit={() => setView('edit')}
+            onSendInvitation={sendInvitation}
             organization={selected}
+            invitations={selected.invitations}
           />
         ) : loadError ? (
           <div className="org-error-panel">

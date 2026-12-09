@@ -987,6 +987,42 @@
   text-decoration: underline;
 }
 
+.org-contact-account-status,
+.org-invitation-status {
+  color: #6f6878 !important;
+  font-size: 8px !important;
+  line-height: 1.5;
+}
+
+.org-invitation-sent,
+.org-invitation-accepted {
+  color: #34745d !important;
+}
+
+.org-invitation-delivery_failed,
+.org-invitation-expired {
+  color: #a04431 !important;
+}
+
+.org-contact-invite-button {
+  width: fit-content;
+  margin-top: 3px;
+  padding: 6px 9px;
+  border: 1px solid #dcd3e8;
+  border-radius: 6px;
+  background: #f8f5fb;
+  color: #43266b;
+  font: inherit;
+  font-size: 8px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.org-contact-invite-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 .org-activity-card {
   grid-column: 1 / -1;
 }

@@ -25,8 +25,16 @@ export async function loadOrganizationWorkspaces(actor) {
        ORDER BY o.id, (c.contact_type = 'owner') DESC
      )
      SELECT o.id::TEXT AS id, o.slug, o.display_name AS "displayName",
-         o.country, o.status, o.created_at AS "createdAt",
+         o.legal_name AS "legalName", o.country, o.status,
+         o.created_at AS "createdAt", o.updated_at AS "updatedAt",
          access."contactType", access."contactName", access."contactEmail",
+         owner.name AS "ownerName", owner.email AS "ownerEmail",
+         operational.name AS "operationalContactName",
+         operational.email AS "operationalContactEmail",
+         COALESCE(branding.primary_color, '#43266B') AS "primaryColor",
+         COALESCE(branding.accent_color, '#DF896C') AS "accentColor",
+         branding.logo_updated_at AS "logoUpdatedAt",
+         (branding.logo_data IS NOT NULL) AS "hasLogo",
          plan."planName", plan."planVersion", plan."planDescription",
          plan."planStatus", plan."effectiveFrom", plan."effectiveTo",
          COALESCE(plan.entitlements, '{}'::JSONB) AS entitlements,
@@ -37,6 +45,11 @@ export async function loadOrganizationWorkspaces(actor) {
          ai_usage."latestJobAt" AS "latestAiJobAt"
      FROM workspace_access access
      JOIN organizations o ON o.id = access.id
+     LEFT JOIN organization_contacts owner
+       ON owner.organization_id = o.id AND owner.contact_type = 'owner'
+     LEFT JOIN organization_contacts operational
+       ON operational.organization_id = o.id AND operational.contact_type = 'operational'
+     LEFT JOIN organization_branding branding ON branding.organization_id = o.id
      LEFT JOIN LATERAL (
        SELECT COALESCE(p.name, a.plan_name) AS "planName",
            pv.version AS "planVersion", pv.description AS "planDescription",

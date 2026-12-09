@@ -1010,6 +1010,47 @@ organizationRouter.get(
 )
 
 organizationRouter.get(
+  '/organization/workspace/:organizationId/logo',
+  requireUser,
+  route(async (request, response) => {
+    const { organizationId } = request.params
+    if (!uuidPattern.test(organizationId)) {
+      response.status(404).end()
+      return
+    }
+
+    const { rows } = await pool.query(
+      `SELECT branding.logo_data AS "logoData",
+          branding.logo_content_type AS "contentType",
+          branding.logo_updated_at AS "updatedAt"
+       FROM organization_branding branding
+       JOIN organizations o ON o.id = branding.organization_id
+       WHERE o.id = $1 AND branding.logo_data IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM organization_contacts contact
+           WHERE contact.organization_id = o.id
+             AND contact.contact_type IN ('owner', 'operational')
+             AND LOWER(contact.email) = LOWER($2)
+         )`,
+      [organizationId, request.user.email],
+    )
+    const logo = rows[0]
+    if (!logo) {
+      response.status(404).end()
+      return
+    }
+
+    response.setHeader('Content-Type', logo.contentType)
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    response.setHeader('Cache-Control', 'private, max-age=3600')
+    if (logo.updatedAt) {
+      response.setHeader('Last-Modified', new Date(logo.updatedAt).toUTCString())
+    }
+    response.send(logo.logoData)
+  }),
+)
+
+organizationRouter.get(
   '/organization/ai-settings',
   requireUser,
   route(async (request, response) => {

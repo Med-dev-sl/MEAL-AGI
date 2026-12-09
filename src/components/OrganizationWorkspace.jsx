@@ -85,6 +85,19 @@ function greeting() {
   return 'Good evening'
 }
 
+function readableTextColor(hex) {
+  const value = /^#[\da-f]{6}$/i.test(hex) ? hex.slice(1) : '43266B'
+  const channels = [0, 2, 4].map((offset) => {
+    const channel = Number.parseInt(value.slice(offset, offset + 2), 16) / 255
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  const luminance =
+    channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+  return luminance > 0.179 ? '#241A2E' : '#FFFFFF'
+}
+
 function OrganizationWorkspace() {
   const [workspaces, setWorkspaces] = useState([])
   const [selectedId, setSelectedId] = useState('')
@@ -194,6 +207,20 @@ function OrganizationWorkspace() {
   }
 
   const workspace = selectedWorkspace
+  const primaryColor = /^#[\da-f]{6}$/i.test(workspace.primaryColor)
+    ? workspace.primaryColor
+    : '#43266B'
+  const accentColor = /^#[\da-f]{6}$/i.test(workspace.accentColor)
+    ? workspace.accentColor
+    : '#DF896C'
+  const logoUrl = workspace.hasLogo
+    ? `/api/v1/organization/workspace/${encodeURIComponent(workspace.id)}/logo?v=${encodeURIComponent(workspace.logoUpdatedAt ?? '')}`
+    : ''
+  const brandStyle = {
+    '--ngo-primary': primaryColor,
+    '--ngo-primary-contrast': readableTextColor(primaryColor),
+    '--ngo-accent': accentColor,
+  }
   const planLimits = workspace.limits ?? {}
   const usage = workspace.usage ?? {}
   const entitlements = Object.entries(workspace.entitlements ?? {})
@@ -210,9 +237,22 @@ function OrganizationWorkspace() {
     : 'Operational contact'
 
   return (
-    <div className="ngo-workspace">
+    <div className="ngo-workspace" style={brandStyle}>
       <aside className="ngo-sidebar">
         <Brand href="/workspace" />
+        <div className="ngo-sidebar-organization">
+          {logoUrl ? (
+            <img alt={`${workspace.displayName} logo`} src={logoUrl} />
+          ) : (
+            <span aria-hidden="true">
+              {workspace.displayName.charAt(0).toUpperCase()}
+            </span>
+          )}
+          <div>
+            <strong>{workspace.displayName}</strong>
+            <small>{workspace.country}</small>
+          </div>
+        </div>
         <p className="ngo-sidebar-label">WORKSPACE</p>
         <nav aria-label="Workspace navigation" className="ngo-nav">
           <a className="is-active" href="#overview"><span>◫</span> Overview</a>
@@ -297,10 +337,11 @@ function OrganizationWorkspace() {
             <div className="ngo-welcome-copy">
               <p className="ngo-eyebrow">{greeting()} · {contactLabel}</p>
               <h1 id="ngo-welcome-title">
-                Your work, <em>in one place.</em>
+                {workspace.displayName}
               </h1>
               <p>
-                A clear view of {workspace.displayName}, your plan, and the workspace tools available to your team.
+                {workspace.legalName ? `${workspace.legalName} · ` : ''}
+                {workspace.country}. View your plan and the workspace tools available to your team.
               </p>
               <a className="ngo-button ngo-button-primary" href="#usage">
                 View plan &amp; usage <span aria-hidden="true">→</span>
@@ -387,20 +428,56 @@ function OrganizationWorkspace() {
                   <h2 id="ngo-organization-title">Organization</h2>
                 </div>
                 <span className="ngo-org-monogram">
-                  {workspace.displayName.charAt(0).toUpperCase()}
+                  {logoUrl ? (
+                    <img alt={`${workspace.displayName} logo`} src={logoUrl} />
+                  ) : (
+                    workspace.displayName.charAt(0).toUpperCase()
+                  )}
                 </span>
               </div>
               <h3>{workspace.displayName}</h3>
+              {workspace.legalName && (
+                <p className="ngo-legal-name">{workspace.legalName}</p>
+              )}
               <p className="ngo-country">{workspace.country}</p>
               <dl className="ngo-details">
+                <div><dt>Tenant ID</dt><dd>{workspace.id}</dd></div>
                 <div><dt>Workspace slug</dt><dd>{workspace.slug}</dd></div>
                 <div><dt>Your access</dt><dd>{contactLabel}</dd></div>
                 <div><dt>Work email</dt><dd>{workspace.contactEmail}</dd></div>
+                <div>
+                  <dt>Workspace owner</dt>
+                  <dd>
+                    {workspace.ownerName ?? '—'}
+                    {workspace.ownerEmail ? ` · ${workspace.ownerEmail}` : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Operational contact</dt>
+                  <dd>
+                    {workspace.operationalContactName ?? '—'}
+                    {workspace.operationalContactEmail
+                      ? ` · ${workspace.operationalContactEmail}`
+                      : ''}
+                  </dd>
+                </div>
                 <div>
                   <dt>Workspace created</dt>
                   <dd>{new Date(workspace.createdAt).toLocaleDateString()}</dd>
                 </div>
               </dl>
+              <div aria-label="Organization brand colors" className="ngo-brand-colors">
+                <div>
+                  <span style={{ backgroundColor: primaryColor }} />
+                  <span>Primary</span>
+                  <code>{primaryColor}</code>
+                </div>
+                <div>
+                  <span style={{ backgroundColor: accentColor }} />
+                  <span>Accent</span>
+                  <code>{accentColor}</code>
+                </div>
+              </div>
             </section>
 
             <section aria-labelledby="ngo-plan-title" className="ngo-panel" id="usage">

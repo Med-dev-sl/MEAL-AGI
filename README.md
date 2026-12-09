@@ -302,6 +302,10 @@ matches an owner or operational contact. The dashboard can show organization
 status, plan and entitlements, and the latest available usage aggregates. A
 missing aggregate is shown as unmeasured rather than as zero. The organization
 owner can open the existing AI-assisted narrative review workflow.
+The workspace also displays the organization logo, display and legal names,
+country, owner and operational contacts, and primary/accent colors configured
+by the superadmin. Logo bytes are served through an authenticated endpoint
+scoped to the signed-in contact's organization.
 
 Organization contacts receive email invitations from the superadmin
 organization profile when Resend is configured. Accepting an invitation

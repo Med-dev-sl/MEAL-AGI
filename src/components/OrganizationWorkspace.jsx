@@ -607,17 +607,22 @@ function OrganizationWorkspace() {
                 </div>
               </article>
               {[
-                ['Projects', 'Project setup and portfolio reporting'],
-                ['Field data', 'Forms, submissions, and offline collection'],
-                ['Learning & accountability', 'Indicators, feedback, and learning'],
-              ].map(([title, description]) => (
-                <article className="ngo-tool-card is-unavailable" key={title}>
-                  <span className="ngo-tool-icon" aria-hidden="true">·</span>
+                ['Projects', 'Manage project plans, locations, and delivery dates.', 'projects'],
+                ['Data collection', 'Publish forms and review submission quality.', 'forms'],
+                ['Indicators', 'Track baselines, targets, and current values.', 'indicators'],
+                ['Feedback', 'Record confidential feedback and follow resolution.', 'feedback'],
+                ['Learning reviews', 'Capture learning and track follow-up actions.', 'learning'],
+                ['Reports', 'Review workspace activity and available exports.', 'reports'],
+              ].map(([title, description, module]) => (
+                <article className="ngo-tool-card" key={module}>
+                  <span className="ngo-tool-icon" aria-hidden="true">↗</span>
                   <div>
-                    <span className="ngo-tool-status">Not connected</span>
+                    <span className="ngo-tool-status">Workspace module</span>
                     <h3>{title}</h3>
                     <p>{description}</p>
-                    <span className="ngo-tool-restricted">This workspace module isn’t available yet.</span>
+                    <button onClick={() => setActiveModule(module)} type="button">
+                      Open module <span aria-hidden="true">→</span>
+                    </button>
                   </div>
                 </article>
               ))}

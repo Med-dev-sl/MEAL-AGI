@@ -322,10 +322,27 @@ provisions the corresponding NGO account after a one-time email-code check.
 Public account creation remains disabled.
 
 Project management, form/submission processing, indicator reporting, and
-feedback workflows are not connected to this repository's data sources yet;
-the dashboard labels those modules unavailable instead of displaying invented
-records. The contact-email access mapping is an initial workspace gate, not a
-replacement for a future organization membership and role system.
+feedback workflows are available in the NGO workspace and are stored as
+organization-scoped records. The workspace includes project management; an
+online form builder and submission review; indicator tracking; confidential
+feedback; learning reviews and follow-up actions; people and partner
+directories; count summaries and fixed CSV exports; organization profile and
+brand-color settings; and audit history. The existing AI assistant remains
+available to organization owners when enabled by the assigned plan.
+
+The assigned plan gates form creation/submissions, indicator dashboards, CSV
+exports, and AI access through their respective entitlements. Workspace owners
+can manage records, settings, people, audit history, and exports. Members can
+submit published forms and see their own submissions and feedback; the People
+directory, settings, audit history, and exports are owner-only. Organization
+records and routes are tenant-scoped to the signed-in contact's organization.
+
+The initial modules support online entry only (no offline sync); reports are
+counts and fixed CSV summaries rather than a configurable report builder.
+People and partners are directory records, not account invitations. Logo
+changes and contact management remain with the platform administrator. The
+contact-email access mapping is an initial workspace gate, not a replacement
+for a future organization membership and role system.
 
 ## Deployment: Vercel frontend + Render API
 

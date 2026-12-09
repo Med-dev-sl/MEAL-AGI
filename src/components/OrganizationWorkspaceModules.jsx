@@ -155,7 +155,13 @@ function WorkspaceModulePage({
   canManage,
   onWorkspaceChange,
 }) {
-  const [subtab, setSubtab] = useState(section === 'learning' ? 'learning_reviews' : 'people')
+  const [subtab, setSubtab] = useState(
+    section === 'learning'
+      ? 'learning_reviews'
+      : section === 'people' && !canManage
+        ? 'partners'
+        : 'people',
+  )
   const [records, setRecords] = useState([])
   const [projects, setProjects] = useState([])
   const [forms, setForms] = useState([])
@@ -233,7 +239,7 @@ function WorkspaceModulePage({
     return () => {
       active = false
     }
-  }, [section, subtab, workspace.id])
+  }, [path, section, subtab])
 
   async function saveRecord(resourceType, payload, record) {
     setSaving(true)
@@ -411,7 +417,10 @@ function WorkspaceModulePage({
   }
 
   const tabs = section === 'people'
-    ? [['people', 'People'], ['partners', 'Partners']]
+    ? [
+        ...(canManage ? [['people', 'People']] : []),
+        ['partners', 'Partners'],
+      ]
     : section === 'learning'
       ? [['learning_reviews', 'Learning reviews'], ['actions', 'Actions']]
       : []

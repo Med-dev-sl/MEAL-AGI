@@ -462,7 +462,7 @@ router.put(
       body.legalName === null || body.legalName === ''
         ? null
         : typeof body.legalName === 'string'
-          ? body.legalName.trim()
+          ? body.legalName.trim() || null
           : undefined
     const country = typeof body.country === 'string' ? body.country.trim() : ''
     const primaryColor =
@@ -544,7 +544,7 @@ router.get(
       `SELECT resource_type AS "resourceType", status,
           COUNT(*)::INTEGER AS count
        FROM organization_workspace_records
-       WHERE organization_id = $1
+       WHERE organization_id = $1 AND status <> 'archived'
        GROUP BY resource_type, status
        ORDER BY resource_type, status`,
       [request.workspace.id],

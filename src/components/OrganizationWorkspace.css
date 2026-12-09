@@ -957,14 +957,21 @@
   line-height: 1.55;
 }
 
-.ngo-tool-card a {
+.ngo-tool-card a,
+.ngo-tool-card button {
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--ngo-primary);
   font-size: 9px;
   font-weight: 750;
+  font-family: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
 
-.ngo-tool-card a:hover {
+.ngo-tool-card a:hover,
+.ngo-tool-card button:hover {
   text-decoration: underline;
 }
 

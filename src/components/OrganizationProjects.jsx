@@ -89,6 +89,18 @@ function dateLabel(value) {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString()
 }
 
+function projectNarrative(project) {
+  const { details } = project
+  return [
+    `Project: ${project.title}`,
+    details.summary && `Purpose: ${details.summary}`,
+    details.description && `Description: ${details.description}`,
+    details.objectives?.length && `Objectives:\n- ${details.objectives.join('\n- ')}`,
+    details.expectedOutcomes?.length &&
+      `Expected outcomes:\n- ${details.expectedOutcomes.join('\n- ')}`,
+  ].filter(Boolean).join('\n\n')
+}
+
 function ProjectPage({ workspace, canManage }) {
   const [projects, setProjects] = useState([])
   const [total, setTotal] = useState(0)
@@ -497,6 +509,7 @@ function ProjectPage({ workspace, canManage }) {
       ) : profile ? (
         <ProjectProfile
           profile={profile}
+          workspace={workspace}
           activeTab={activeTab}
           canEdit={canEditProject}
           canManageTeam={canManageTeam}
@@ -700,6 +713,7 @@ function ProjectForm({
 
 function ProjectProfile({
   profile,
+  workspace,
   activeTab,
   canEdit,
   canManageTeam,
@@ -744,6 +758,10 @@ function ProjectProfile({
     ['team', 'Team & partners'],
     ['history', 'Settings & history'],
   ]
+  const canUseAi =
+    workspace.contactType === 'owner' &&
+    workspace.entitlements?.ai_assisted_draft_briefs === true
+  if (canUseAi) tabs.push(['ai', 'AI drafts'])
   const projectStatus = project.status
   const allowedNext = {
     draft: ['active', 'cancelled', 'archived'],
@@ -877,6 +895,132 @@ function ProjectProfile({
           <section className="ngo-module-card"><h3>Project settings</h3><dl className="ngo-project-details"><div><dt>Project code</dt><dd>{project.details.code}</dd></div><div><dt>Donor/funder</dt><dd>{project.details.donor || '—'}</dd></div><div><dt>Grant reference</dt><dd>{project.details.grantReference || '—'}</dd></div><div><dt>Grant period</dt><dd>{dateLabel(project.details.grantStartDate)} – {dateLabel(project.details.grantEndDate)}</dd></div><div><dt>Reporting frequency</dt><dd>{project.details.reportingFrequency || '—'}</dd></div><div><dt>Time zone</dt><dd>{project.details.timezone || '—'}</dd></div><div><dt>Target population (aggregate)</dt><dd>{project.details.targetPopulation || '—'}</dd></div><div><dt>Planned participants</dt><dd>{project.details.plannedParticipants ?? '—'}</dd></div><div><dt>Budget reference only</dt><dd>{project.details.budgetReference === null ? '—' : `${project.details.currency ?? ''} ${project.details.budgetReference}`}</dd></div><div><dt>Updated</dt><dd>{new Date(project.updatedAt).toLocaleString()}</dd></div></dl></section>
           <section className="ngo-module-card"><h3>Project history</h3>{history.length ? <ol className="ngo-audit-list">{history.map((event, index) => <li key={`${event.occurredAt}-${index}`}><div><strong>{event.summary}</strong><span>{event.action.replaceAll('_', ' ')}</span></div><small>{event.actorEmail} · {new Date(event.occurredAt).toLocaleString()}</small></li>)}</ol> : <p className="ngo-module-muted">No project history recorded.</p>}</section>
         </div>
+      )}
+      {activeTab === 'ai' && canUseAi && (
+        <ProjectAiPanel
+          key={project.id}
+          aiOptedIn={workspace.aiOptedIn}
+          organizationId={workspace.id}
+          project={project}
+        />
+      )}
+    </div>
+  )
+}
+
+function ProjectAiPanel({ aiOptedIn, organizationId, project }) {
+  const [taskType, setTaskType] = useState('review_summary')
+  const [narrative, setNarrative] = useState(() => projectNarrative(project))
+  const [confirmed, setConfirmed] = useState(false)
+  const [output, setOutput] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function generateDraft(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setOutput(null)
+    try {
+      const result = await mutate('/api/v1/organization/ai-inference', 'POST', {
+        organizationId,
+        taskType,
+        narrative,
+        confirmApprovedNarrative: confirmed,
+      })
+      setOutput(result.output)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="ngo-project-ai">
+      <section className="ngo-module-card">
+        <p className="ngo-eyebrow">GOVERNED AI ASSISTANCE</p>
+        <h3>Draft from project narrative</h3>
+        <p>
+          Use the approved Ollama model to summarize project narrative or draft
+          a finding. Text and generated results are not saved by this module;
+          usage metadata is recorded. Review every result before use.
+        </p>
+        <ul>
+          <li>Remove names, direct identifiers, safeguarding details, restricted feedback, and authentication data.</li>
+          <li>Only send narrative approved for AI processing under your organization policy.</li>
+          <li>AI output is a draft, not a verified result or project record.</li>
+        </ul>
+        {!aiOptedIn && (
+          <p className="ngo-module-notice">
+            AI processing is not enabled for this workspace. Review its policy
+            and opt-in from the <a href="/organization/ai-assistant">AI assistant settings</a>.
+          </p>
+        )}
+        {error && <p className="ngo-inline-error" role="alert">{error}</p>}
+        <form className="ngo-project-ai-form" onSubmit={generateDraft}>
+          <label>
+            Draft task
+            <select
+              onChange={(event) => {
+                setTaskType(event.target.value)
+                setOutput(null)
+              }}
+              value={taskType}
+            >
+              <option value="review_summary">Summarize project narrative</option>
+              <option value="draft_finding">Draft a finding from narrative</option>
+            </select>
+          </label>
+          <label>
+            Narrative to process
+            <textarea
+              maxLength={2000}
+              minLength={1}
+              onChange={(event) => {
+                setNarrative(event.target.value)
+                setConfirmed(false)
+                setOutput(null)
+              }}
+              placeholder="Review and edit the project context before sending it for processing."
+              required
+              rows={8}
+              value={narrative}
+            />
+          </label>
+          <label className="ngo-module-checkbox">
+            <input
+              checked={confirmed}
+              onChange={(event) => setConfirmed(event.target.checked)}
+              type="checkbox"
+            />
+            I confirm this contains only approved narrative and excludes restricted or identifying information.
+          </label>
+          <button
+            className="ngo-module-primary"
+            disabled={!aiOptedIn || !confirmed || Boolean(busy)}
+            type="submit"
+          >
+            {busy ? 'Processing locally…' : 'Generate AI draft'}
+          </button>
+        </form>
+      </section>
+      {output && (
+        <section className="ngo-module-card ngo-project-ai-output" aria-live="polite">
+          <h3>AI draft - human review required</h3>
+          {output.summary && <p>{output.summary}</p>}
+          {output.finding && <p><strong>Draft finding:</strong> {output.finding}</p>}
+          {output.keyPoints?.length > 0 && (
+            <div><strong>Key points</strong><ul>{output.keyPoints.map((point, index) => <li key={index}>{point}</li>)}</ul></div>
+          )}
+          {output.sources?.length > 0 && (
+            <div><strong>Sources from the narrative</strong><ul>{output.sources.map((source, index) => <li key={index}>{source}</li>)}</ul></div>
+          )}
+          {output.caveats?.length > 0 && (
+            <div><strong>Caveats</strong><ul>{output.caveats.map((caveat, index) => <li key={index}>{caveat}</li>)}</ul></div>
+          )}
+          <p>Review and verify this draft before using it. It has not been added to the project record.</p>
+        </section>
       )}
     </div>
   )

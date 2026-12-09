@@ -348,6 +348,71 @@
   line-height: 1.65;
 }
 
+.ngo-project-ai {
+  display: grid;
+  gap: 12px;
+}
+
+.ngo-project-ai h3 {
+  margin: 0 0 10px;
+  color: #342d40;
+  font-size: 14px;
+}
+
+.ngo-project-ai p,
+.ngo-project-ai li {
+  color: #746d7c;
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.ngo-project-ai ul {
+  padding-left: 18px;
+}
+
+.ngo-project-ai-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.ngo-project-ai-form > label:not(.ngo-module-checkbox) {
+  display: grid;
+  gap: 6px;
+  color: #514a5c;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.ngo-project-ai-form select,
+.ngo-project-ai-form textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 9px 10px;
+  border: 1px solid #e3dfe7;
+  border-radius: 7px;
+  background: #fff;
+  color: #342d40;
+  font: inherit;
+  font-size: 11px;
+}
+
+.ngo-project-ai-form textarea {
+  min-height: 140px;
+  resize: vertical;
+}
+
+.ngo-project-ai-form select:focus,
+.ngo-project-ai-form textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--ngo-primary) 35%, white);
+  outline-offset: 1px;
+}
+
+.ngo-project-ai-output {
+  display: grid;
+  gap: 8px;
+}
+
 .ngo-project-locations-list,
 .ngo-project-text-list,
 .ngo-project-assignment-list {

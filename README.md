@@ -293,8 +293,12 @@ provider connection. The API does not save submitted text or generated output;
 it records usage metadata only. Owners must attest that text excludes direct
 identifiers, safeguarding cases, restricted feedback, and authentication data.
 This is an attestation, not automatic content classification. Results are
-drafts and require human review. Local Ollama is development-only; production
-requires an approved production model and connection.
+drafts and require human review. Organization owners can also open an AI drafts
+section within a project profile to start with that project's purpose,
+description, objectives, and expected outcomes. The narrative can be reviewed
+and edited before submission; generated output is not saved to the project.
+Local Ollama is development-only; production requires an approved production
+model and connection.
 
 Safeguarding, restricted feedback, direct identifiers, and authentication
 data remain excluded; provider training on NGO data is prohibited; AI output
@@ -328,7 +332,8 @@ online form builder and submission review; indicator tracking; confidential
 feedback; learning reviews and follow-up actions; people and partner
 directories; count summaries and fixed CSV exports; organization profile and
 brand-color settings; and audit history. The existing AI assistant remains
-available to organization owners when enabled by the assigned plan.
+available to organization owners when enabled by the assigned plan, including
+contextual summary and finding drafts in the project profile.
 
 The assigned plan gates form creation/submissions, indicator dashboards, CSV
 exports, and AI access through their respective entitlements. Workspace owners

@@ -1610,8 +1610,7 @@ export async function loadFeatureFlags() {
   const [flagResult, rolloutResult, dependencyResult] = await Promise.all([
     pool.query(
       `SELECT key, name, description, owner_module AS "ownerModule", status,
-          protected, owner_platform_user_id::TEXT AS "ownerPlatformUserId",
-          kill_switch_active AS "killSwitchActive",
+          protected, kill_switch_active AS "killSwitchActive",
           kill_switch_reason AS "killSwitchReason",
           kill_switch_updated_at AS "killSwitchUpdatedAt",
           linked_reference AS "linkedReference", risk_level AS "riskLevel",

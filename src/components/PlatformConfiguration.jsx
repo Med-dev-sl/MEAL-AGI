@@ -721,6 +721,48 @@ function PlatformConfiguration({ featureOnly = false }) {
     )
   }
 
+  async function draftRolloutRequest() {
+    if (!rolloutDraft) return
+    const draft = rolloutDraft
+    await runAction(
+      'rollout-draft',
+      async () => {
+        const proposedValue = {
+          cohort: draft.cohort.trim() || null,
+          organizationAllowlist: draft.organizationAllowlist
+            .split(',')
+            .map((value) => value.trim())
+            .filter(Boolean),
+          percentage: Number(draft.percentage),
+          startsAt: draft.startsAt
+            ? new Date(draft.startsAt).toISOString()
+            : new Date().toISOString(),
+          expiresAt: draft.expiresAt
+            ? new Date(draft.expiresAt).toISOString()
+            : null,
+        }
+        const result = await mutate(
+          '/api/v1/platform/config/change-requests',
+          'POST',
+          {
+            kind: 'feature_rollout',
+            featureKey: draft.key,
+            environment: draft.environment,
+            proposedValue,
+            reason: draft.reason,
+          },
+          { idempotent: true },
+        )
+        setRolloutDraft(null)
+        setNotice(
+          `Rollout change request ${result.request.id.slice(0, 8)} created for validation.`,
+        )
+        setRefreshKey((key) => key + 1)
+      },
+      () => draftRolloutRequest(),
+    )
+  }
+
   function startKillSwitch(flag, active) {
     setKillDraft({
       key: flag.key,
@@ -1034,7 +1076,6 @@ function PlatformConfiguration({ featureOnly = false }) {
       ) : tab === 'features' ? (
         <FeatureRolloutTab
           busy={busy}
-          canApprove={canApprove}
           canManageFeatureFlags={canManageFeatureFlags}
           canDraftFeatureFlags={canDraftFeatureFlags}
           editableFlags={editableFlags}
@@ -1868,7 +1909,6 @@ function RequestDetail({
 
 function FeatureRolloutTab({
   busy,
-  canApprove,
   canManageFeatureFlags,
   canDraftFeatureFlags,
   editableFlags,

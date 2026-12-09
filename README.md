@@ -264,15 +264,22 @@ accepted by these APIs or returned to the browser. Provider endpoints are
 restricted to seeded allowlisted domains, and connection scopes are checked
 against the provider catalogue.
 
-Connection tests currently perform configuration preflight only. No external
-provider request is made because managed-secret resolution is not connected.
-Likewise, model and prompt registration are governance metadata only: an AI
-inference runtime is not enabled. AI policy fails closed unless the platform
-is enabled, an approved production model and active policy exist, the plan is
-entitled, the organization has opted in under the current policy, and the user
-is authorized as that organization's owner. Direct NGO settings and usage
-endpoints reject platform staff; full NGO membership/owner settings are not
-surfaced until the NGO dashboard and identity services are available.
+Development uses the host-installed Ollama service through
+`http://host.docker.internal:11434`; migration `014_local_ollama_inference`
+registers `qwen2.5:0.5b` as a development model. The Ollama connection check
+requests only the local `/api/tags` endpoint. Other providers still use
+configuration preflight because managed-secret resolution is not connected.
+
+The organization-owner workflow at `/organization/ai-assistant` supports
+summaries and draft findings from manually submitted approved narrative. Before
+each inference, the API checks owner identity, workspace opt-in and current
+consent, plan entitlement, active platform policy, approved model and active
+provider connection. The API does not save submitted text or generated output;
+it records usage metadata only. Owners must attest that text excludes direct
+identifiers, safeguarding cases, restricted feedback, and authentication data.
+This is an attestation, not automatic content classification. Results are
+drafts and require human review. Local Ollama is development-only; production
+requires an approved production model and connection.
 
 Safeguarding, restricted feedback, direct identifiers, and authentication
 data remain excluded; provider training on NGO data is prohibited; AI output

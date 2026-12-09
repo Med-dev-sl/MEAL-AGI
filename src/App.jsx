@@ -9,6 +9,7 @@ import AuthPage from './components/AuthPage.jsx'
 import PlatformInvitationNotice from './components/PlatformInvitationNotice.jsx'
 import PlatformStaffConsole from './components/PlatformStaffConsole.jsx'
 import PlatformConfiguration from './components/PlatformConfiguration.jsx'
+import OrganizationAiAssistant from './components/OrganizationAiAssistant.jsx'
 import SupportAccess from './components/SupportAccess.jsx'
 import IntegrationsAI from './components/IntegrationsAI.jsx'
 import './App.css'
@@ -34,6 +35,8 @@ function App() {
       document.title = 'Platform configuration — MEAL AGI'
     } else if (path === '/platform/integrations') {
       document.title = 'Integrations and AI settings — MEAL AGI'
+    } else if (path === '/organization/ai-assistant') {
+      document.title = 'AI-assisted narrative review — MEAL AGI'
     }
   }, [path])
 
@@ -70,6 +73,9 @@ function App() {
         </section>
       </main>
     )
+  }
+  if (path === '/organization/ai-assistant') {
+    return <OrganizationAiAssistant />
   }
   if (path === '/login' || path === '/signup') {
     return <AuthPage mode={path === '/signup' ? 'signup' : 'login'} />

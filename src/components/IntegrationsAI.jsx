@@ -75,7 +75,9 @@ function hasAnyPlatformPermission(user, permissions) {
 function IntegrationsAI() {
   const [user, setUser] = useState(null)
   const [tab, setTab] = useState('connections')
-  const [environment, setEnvironment] = useState('production')
+  const [environment, setEnvironment] = useState(
+    import.meta.env.MODE === 'development' ? 'development' : 'production',
+  )
   const [integrations, setIntegrations] = useState(null)
   const [aiState, setAiState] = useState(null)
   const [policies, setPolicies] = useState([])
@@ -96,9 +98,10 @@ function IntegrationsAI() {
     reason: '',
   })
   const [modelForm, setModelForm] = useState({
+    providerKey: 'ollama',
     modelKey: '',
     displayName: '',
-    region: 'us',
+    region: 'local',
     reason: '',
   })
   const [promptForm, setPromptForm] = useState({
@@ -210,6 +213,9 @@ function IntegrationsAI() {
     () => (integrations?.providers ?? []).filter((provider) => provider.serviceType !== 'identity'),
     [integrations],
   )
+  const modelProviders = visibleProviders.filter(
+    (provider) => provider.manageable && provider.serviceType === 'ai_inference',
+  )
 
   async function runAction(name, action) {
     setBusy(name)
@@ -262,17 +268,22 @@ function IntegrationsAI() {
   async function createConnection(event) {
     event.preventDefault()
     const form = connectionForm
+    const authMethod = form.providerKey === 'ollama' ? 'none' : 'api_key'
     const body = {
       providerKey: form.providerKey,
       environment: form.environment,
       displayName: form.displayName,
-      authMethod: 'api_key',
+      authMethod,
       endpointUrl: form.endpointUrl,
       region: form.region,
-      secretRef: {
-        provider: form.secretProvider,
-        secretId: form.secretId,
-      },
+      ...(authMethod === 'none'
+        ? {}
+        : {
+            secretRef: {
+              provider: form.secretProvider,
+              secretId: form.secretId,
+            },
+          }),
       scopes: form.scopes.split(',').map((scope) => scope.trim()).filter(Boolean),
       reason: form.reason,
     }
@@ -291,14 +302,14 @@ function IntegrationsAI() {
         disable: 'Disable this integration connection.',
         test: '',
       }
-      await mutation(
+      const result = await mutation(
         `/api/v1/platform/integrations/${connection.id}/${action}`,
         'POST',
         action === 'test' ? {} : { reason: reasons[action] },
       )
       setNotice(
         action === 'test'
-          ? 'Preflight validation completed. No provider request or NGO content was sent.'
+          ? result.test.message
           : `Connection ${action === 'activate' ? 'activation requested' : 'disabled'}.`,
       )
       setRefreshKey((key) => key + 1)
@@ -310,20 +321,29 @@ function IntegrationsAI() {
     const form = modelForm
     await runAction('register-model', async () => {
       await mutation('/api/v1/platform/ai/providers', 'POST', {
-        providerKey: 'openai',
+        providerKey: form.providerKey,
         environment,
         modelKey: form.modelKey,
         displayName: form.displayName,
         region: form.region,
         taskTypes,
-        dataClasses,
-        contextLimit: 128000,
-        outputLimit: 4096,
+        dataClasses:
+          form.providerKey === 'ollama'
+            ? ['approved_narrative']
+            : dataClasses,
+        contextLimit: form.providerKey === 'ollama' ? 8192 : 128000,
+        outputLimit: form.providerKey === 'ollama' ? 1024 : 4096,
         retentionProfile: 'no_training_no_retention',
         trainingTerms: 'no_training',
         reason: form.reason,
       })
-      setModelForm({ modelKey: '', displayName: '', region: 'us', reason: '' })
+      setModelForm({
+        providerKey: 'ollama',
+        modelKey: '',
+        displayName: '',
+        region: 'local',
+        reason: '',
+      })
       setNotice('Model submitted for independent review. It is not available until approved and activated.')
       setRefreshKey((key) => key + 1)
     })
@@ -335,17 +355,22 @@ function IntegrationsAI() {
     const outputSchema = form.taskType === 'draft_finding'
       ? {
           type: 'object',
-          required: ['finding', 'sources', 'requiresReview'],
+          required: ['finding', 'evidence', 'recommendation', 'caveats'],
           properties: {
             finding: { type: 'string' },
-            sources: { type: 'array' },
-            requiresReview: { type: 'boolean' },
+            evidence: { type: 'array' },
+            recommendation: { type: 'string' },
+            caveats: { type: 'array' },
           },
         }
       : {
           type: 'object',
-          required: ['summary', 'sources'],
-          properties: { summary: { type: 'string' }, sources: { type: 'array' } },
+          required: ['summary', 'keyPoints', 'caveats'],
+          properties: {
+            summary: { type: 'string' },
+            keyPoints: { type: 'array' },
+            caveats: { type: 'array' },
+          },
         }
     await runAction('draft-prompt', async () => {
       await mutation('/api/v1/platform/ai/prompts', 'POST', {
@@ -493,13 +518,13 @@ function IntegrationsAI() {
       </header>
 
       <div className="iai-callout" role="note">
-        <strong>Current integration test limitation</strong>
+        <strong>Local AI runtime</strong>
         <span>
-          Connection tests currently run safe configuration preflight checks;
-          no external provider request is made because managed-secret resolution
-          is not connected. AI model registration is governance only; an AI
-          inference runtime is not enabled. OIDC and MFA are not configured and
-          are outside this module.
+          Ollama inference is available only in the development environment
+          through the host-local connection. Other provider checks remain
+          configuration preflight only. Customer narrative is not processed
+          without an organization owner’s opt-in and an approved model. OIDC
+          and MFA are outside this module.
         </span>
       </div>
       {error && <p className="pum-error" role="alert">{error}</p>}
@@ -561,16 +586,25 @@ function IntegrationsAI() {
                 <label>
                   Provider
                   <select
-                    onChange={(event) => setConnectionForm((form) => ({
-                      ...form,
-                      providerKey: event.target.value,
-                      endpointUrl: event.target.value === 'resend'
-                        ? 'https://api.resend.com'
-                        : 'https://api.openai.com/v1',
-                      scopes: event.target.value === 'resend'
-                        ? 'email.send,email.verify'
-                        : 'ai.inference,ai.models.read',
-                    }))}
+                    onChange={(event) => setConnectionForm((form) => {
+                      const providerKey = event.target.value
+                      const isOllama = providerKey === 'ollama'
+                      return {
+                        ...form,
+                        providerKey,
+                        environment: isOllama ? 'development' : form.environment,
+                        endpointUrl: isOllama
+                          ? 'http://host.docker.internal:11434'
+                          : providerKey === 'resend'
+                            ? 'https://api.resend.com'
+                            : 'https://api.openai.com/v1',
+                        region: isOllama ? 'local' : 'us',
+                        scopes: providerKey === 'resend'
+                          ? 'email.send,email.verify'
+                          : 'ai.inference,ai.models.read',
+                        secretId: isOllama ? '' : form.secretId,
+                      }
+                    })}
                     value={connectionForm.providerKey}
                   >
                     {visibleProviders.filter((provider) => provider.manageable).map((provider) => (
@@ -616,27 +650,33 @@ function IntegrationsAI() {
                     value={connectionForm.region}
                   />
                 </label>
-                <label>
-                  Secret manager
-                  <select
-                    onChange={(event) => setConnectionForm((form) => ({ ...form, secretProvider: event.target.value }))}
-                    value={connectionForm.secretProvider}
-                  >
-                    {['vault', 'aws_secrets_manager', 'azure_key_vault', 'gcp_secret_manager', 'environment'].map((provider) => (
-                      <option key={provider} value={provider}>{provider.replaceAll('_', ' ')}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Secret reference
-                  <input
-                    maxLength={200}
-                    onChange={(event) => setConnectionForm((form) => ({ ...form, secretId: event.target.value }))}
-                    placeholder="secret-store/path/credential"
-                    required
-                    value={connectionForm.secretId}
-                  />
-                </label>
+                {connectionForm.providerKey !== 'ollama' ? (
+                  <>
+                    <label>
+                      Secret manager
+                      <select
+                        onChange={(event) => setConnectionForm((form) => ({ ...form, secretProvider: event.target.value }))}
+                        value={connectionForm.secretProvider}
+                      >
+                        {['vault', 'aws_secrets_manager', 'azure_key_vault', 'gcp_secret_manager', 'environment'].map((provider) => (
+                          <option key={provider} value={provider}>{provider.replaceAll('_', ' ')}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Secret reference
+                      <input
+                        maxLength={200}
+                        onChange={(event) => setConnectionForm((form) => ({ ...form, secretId: event.target.value }))}
+                        placeholder="secret-store/path/credential"
+                        required
+                        value={connectionForm.secretId}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <p className="iai-muted">Local Ollama uses no API key. Keep it on the development network.</p>
+                )}
                 <label>
                   Approved scopes (comma-separated)
                   <input
@@ -768,6 +808,21 @@ function IntegrationsAI() {
                 <form className="iai-panel" onSubmit={registerModel}>
                   <div className="iai-panel-heading"><h2>Register a model for review</h2><span>Production registration requires separate approval.</span></div>
                   <div className="iai-form-grid">
+                      <label>
+                        AI provider
+                        <select
+                          onChange={(event) => setModelForm((form) => ({
+                            ...form,
+                            providerKey: event.target.value,
+                            region: event.target.value === 'ollama' ? 'local' : 'us',
+                          }))}
+                          value={modelForm.providerKey}
+                        >
+                          {modelProviders.map((provider) => (
+                            <option key={provider.providerKey} value={provider.providerKey}>{provider.name}</option>
+                          ))}
+                        </select>
+                      </label>
                     <label>Model identifier<input maxLength={120} onChange={(event) => setModelForm((form) => ({ ...form, modelKey: event.target.value }))} required value={modelForm.modelKey} /></label>
                     <label>Display name<input maxLength={120} onChange={(event) => setModelForm((form) => ({ ...form, displayName: event.target.value }))} required value={modelForm.displayName} /></label>
                     <label>Region<input maxLength={80} onChange={(event) => setModelForm((form) => ({ ...form, region: event.target.value }))} required value={modelForm.region} /></label>

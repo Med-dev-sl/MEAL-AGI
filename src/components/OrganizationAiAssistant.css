@@ -1,0 +1,89 @@
+.organization-ai-assistant {
+  display: grid;
+  gap: 1.25rem;
+  width: min(100%, 960px);
+  margin: 0 auto;
+  padding: 1rem 0 3rem;
+}
+
+.organization-ai-assistant > header {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.organization-ai-assistant h1,
+.organization-ai-assistant h2,
+.organization-ai-assistant p {
+  margin: 0;
+}
+
+.organization-ai-assistant > header h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+}
+
+.organization-ai-panel {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid #ded9e6;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 12px 32px rgb(33 24 48 / 6%);
+}
+
+.organization-ai-panel label {
+  display: grid;
+  gap: 0.5rem;
+  font-weight: 650;
+}
+
+.organization-ai-panel select,
+.organization-ai-panel textarea {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid #c9c2d1;
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.organization-ai-panel textarea {
+  resize: vertical;
+}
+
+.organization-ai-confirm {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  font-weight: 450 !important;
+}
+
+.organization-ai-confirm input {
+  margin-top: 0.25rem;
+}
+
+.organization-ai-blockers {
+  padding: 1rem;
+  border-left: 4px solid #a85824;
+  background: #fff5ec;
+}
+
+.organization-ai-blockers ul,
+.organization-ai-panel ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.organization-ai-human-review {
+  padding-top: 0.75rem;
+  border-top: 1px solid #ded9e6;
+  font-weight: 700;
+}
+
+.organization-ai-back {
+  width: fit-content;
+}
+
+@media (max-width: 640px) {
+  .organization-ai-assistant {
+    padding-top: 0.5rem;
+  }
+}

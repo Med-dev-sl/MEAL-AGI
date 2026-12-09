@@ -25,6 +25,7 @@ import {
   draftAiPolicy,
   draftPromptTemplate,
   getOrganizationAiSettings,
+  getOrganizationAiSettingsForOwner,
   getOrganizationAiUsage,
   loadAiModels,
   loadAiPolicies,
@@ -40,6 +41,7 @@ import {
   registerAiModel,
   rejectChangeRequest,
   rotateSecret,
+  runOrganizationAiTask,
   setGlobalAiDisabled,
   testConnection,
   updateConnection,
@@ -62,6 +64,13 @@ const verifyLimiter = rateLimit({
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Too many step-up verification attempts. Try again later.' },
+})
+const aiInferenceLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many AI requests. Try again later.' },
 })
 
 const integrationReader = requireAnyPlatformPermission([
@@ -982,6 +991,20 @@ platformRouter.post(
 
 const organizationRouter = Router()
 
+organizationRouter.get(
+  '/organization/ai-settings',
+  requireUser,
+  route(async (request, response) => {
+    sendJson(
+      response,
+      200,
+      await getOrganizationAiSettingsForOwner(
+        actorFrom(request, request.user),
+      ),
+    )
+  }),
+)
+
 organizationRouter.put(
   '/organization/ai-settings',
   requireCsrf,
@@ -1010,6 +1033,24 @@ organizationRouter.put(
       body,
     )
     sendJson(response, 200, body)
+  }),
+)
+
+organizationRouter.post(
+  '/organization/ai-inference',
+  requireCsrf,
+  requireUser,
+  aiInferenceLimiter,
+  route(async (request, response) => {
+    sendJson(
+      response,
+      200,
+      await runOrganizationAiTask({
+        actor: actorFrom(request, request.user),
+        input: request.body,
+        requestId: request.id,
+      }),
+    )
   }),
 )
 

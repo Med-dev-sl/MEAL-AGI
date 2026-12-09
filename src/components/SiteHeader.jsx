@@ -13,6 +13,9 @@ function SiteHeader() {
       </nav>
 
       <div className="header-actions">
+        <a className="header-login" href="/organization/ai-assistant">
+          Workspace AI
+        </a>
         <a className="header-login" href="/login">
           Sign in
         </a>

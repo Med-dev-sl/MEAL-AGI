@@ -153,9 +153,11 @@ separate append-only support access event log. Platform auditors with
 This phase does not access organization contacts, branding/logo data, forms,
 submissions, beneficiary information, restricted feedback, files, or other
 tenant content. NGO approval, grant/revocation workflows, active-session
-banners, and resource-scoped content access are deferred until NGO identity,
-membership, and dashboard services exist. The support workflow is not
-impersonation and does not change the operator's tenant identity.
+banners, per-user NGO membership management, and resource-scoped content access
+remain deferred. The NGO workspace dashboard uses the signed-in user's email
+matched against that organization's owner or operational contact. The support
+workflow is not impersonation and does not change the operator's tenant
+identity.
 
 ## Platform staff directory and invitations
 
@@ -287,6 +289,21 @@ requires human review. Organization opt-in defaults off. High-risk production
 changes require a second platform approver, with a time-limited email
 re-verification for sensitive activation controls. This is not MFA. OIDC and
 MFA configuration are not provided by this module.
+
+## NGO workspace dashboard
+
+Signing in with an NGO `admin` or `member` account redirects to `/workspace`.
+Access is limited to organizations where the account's verified work email
+matches an owner or operational contact. The dashboard can show organization
+status, plan and entitlements, and the latest available usage aggregates. A
+missing aggregate is shown as unmeasured rather than as zero. The organization
+owner can open the existing AI-assisted narrative review workflow.
+
+Project management, form/submission processing, indicator reporting, and
+feedback workflows are not connected to this repository's data sources yet;
+the dashboard labels those modules unavailable instead of displaying invented
+records. The contact-email access mapping is an initial workspace gate, not a
+replacement for a future organization membership and role system.
 
 ## Deployment: Vercel frontend + Render API
 

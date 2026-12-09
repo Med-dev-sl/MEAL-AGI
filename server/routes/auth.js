@@ -242,7 +242,7 @@ router.post('/verify', verificationLimiter, requireCsrf, async (request, respons
         ? '/dashboard'
         : user.role === 'platform_staff'
           ? '/platform/console'
-          : '/',
+          : '/workspace',
   })
 })
 

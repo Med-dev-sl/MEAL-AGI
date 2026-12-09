@@ -14,6 +14,7 @@ import {
 } from '../auth/session.js'
 import { pool } from '../db/pool.js'
 import { resendConfigured, sendEmailCode } from '../email/resend.js'
+import { loadOrganizationWorkspaces } from '../workspace/service.js'
 import {
   INTEGRATION_STEP_UP_MINUTES,
   IntegrationError,
@@ -990,6 +991,23 @@ platformRouter.post(
 /* ------------------------------------------------------------------ */
 
 const organizationRouter = Router()
+
+organizationRouter.get(
+  '/organization/workspace',
+  requireUser,
+  route(async (request, response) => {
+    const result = await loadOrganizationWorkspaces(
+      actorFrom(request, request.user),
+    )
+    if (!result.workspaces.length) {
+      throw new IntegrationError(
+        'No NGO workspace is linked to this account. Contact your organization owner or platform administrator.',
+        403,
+      )
+    }
+    sendJson(response, 200, result)
+  }),
+)
 
 organizationRouter.get(
   '/organization/ai-settings',

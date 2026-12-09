@@ -13,6 +13,7 @@ import OrganizationAiAssistant from './components/OrganizationAiAssistant.jsx'
 import SupportAccess from './components/SupportAccess.jsx'
 import IntegrationsAI from './components/IntegrationsAI.jsx'
 import FeatureReleaseControls from './components/FeatureReleaseControls.jsx'
+import OrganizationWorkspace from './components/OrganizationWorkspace.jsx'
 import './App.css'
 
 function App() {
@@ -24,6 +25,8 @@ function App() {
       document.title = 'Request account access — MEAL AGI'
     } else if (path === '/dashboard') {
       document.title = 'Superadmin dashboard — MEAL AGI'
+    } else if (path === '/workspace') {
+      document.title = 'NGO workspace — MEAL AGI'
     } else if (path === '/platform/invitations/accept') {
       document.title = 'Platform invitation — MEAL AGI'
     } else if (path === '/platform/login') {
@@ -44,6 +47,7 @@ function App() {
   }, [path])
 
   if (path === '/dashboard') return <AdminDashboard />
+  if (path === '/workspace') return <OrganizationWorkspace />
   if (path === '/platform/invitations/accept') return <PlatformInvitationNotice />
   if (path === '/platform/login') return <AuthPage mode="login" />
   if (path === '/platform/console') return <PlatformStaffConsole />

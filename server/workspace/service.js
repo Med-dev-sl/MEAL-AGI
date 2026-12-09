@@ -1,0 +1,88 @@
+import { pool } from '../db/pool.js'
+
+export async function loadOrganizationWorkspaces(actor) {
+  if (
+    !actor?.legacyUserId ||
+    !actor.email ||
+    actor.isSuperadmin ||
+    actor.platformUserId
+  ) {
+    return { workspaces: [] }
+  }
+
+  const { rows } = await pool.query(
+    `WITH workspace_access AS (
+       SELECT DISTINCT ON (o.id)
+           o.id, c.contact_type AS "contactType", c.name AS "contactName",
+           c.email AS "contactEmail"
+       FROM users u
+       JOIN organization_contacts c
+         ON LOWER(c.email) = LOWER(u.email)
+        AND c.contact_type IN ('owner', 'operational')
+       JOIN organizations o ON o.id = c.organization_id
+       WHERE u.id = $1 AND LOWER(u.email) = LOWER($2)
+         AND u.role IN ('admin', 'member')
+       ORDER BY o.id, (c.contact_type = 'owner') DESC
+     )
+     SELECT o.id::TEXT AS id, o.slug, o.display_name AS "displayName",
+         o.country, o.status, o.created_at AS "createdAt",
+         access."contactType", access."contactName", access."contactEmail",
+         plan."planName", plan."planVersion", plan."planDescription",
+         plan."planStatus", plan."effectiveFrom", plan."effectiveTo",
+         COALESCE(plan.entitlements, '{}'::JSONB) AS entitlements,
+         COALESCE(plan.limits, '{}'::JSONB) AS limits,
+         usage.metrics AS usage,
+         COALESCE(ai.enabled, FALSE) AS "aiOptedIn",
+         ai_usage."jobsLast30Days" AS "aiJobsLast30Days",
+         ai_usage."latestJobAt" AS "latestAiJobAt"
+     FROM workspace_access access
+     JOIN organizations o ON o.id = access.id
+     LEFT JOIN LATERAL (
+       SELECT COALESCE(p.name, a.plan_name) AS "planName",
+           pv.version AS "planVersion", pv.description AS "planDescription",
+           a.status AS "planStatus", a.effective_from AS "effectiveFrom",
+           a.effective_to AS "effectiveTo",
+           pv.entitlements_json AS entitlements, pv.limits_json AS limits
+       FROM organization_plan_assignments a
+       LEFT JOIN plan_versions pv ON pv.id = a.plan_version_id
+       LEFT JOIN plans p ON p.id = pv.plan_id
+       WHERE a.organization_id = o.id AND a.status = 'active'
+         AND a.effective_from <= CURRENT_DATE
+         AND (a.effective_to IS NULL OR a.effective_to >= CURRENT_DATE)
+       ORDER BY a.effective_from DESC, a.id DESC
+       LIMIT 1
+     ) plan ON TRUE
+     LEFT JOIN LATERAL (
+       SELECT jsonb_object_agg(
+           latest.meter_key,
+           jsonb_build_object(
+             'quantity', latest.quantity,
+             'periodStart', latest.period_start,
+             'periodEnd', latest.period_end,
+             'measuredAt', latest.measured_at
+           )
+         ) AS metrics
+       FROM (
+         SELECT DISTINCT ON (ua.meter_key) ua.meter_key, ua.quantity,
+             ua.period_start, ua.period_end, ua.measured_at
+         FROM usage_aggregates ua
+         WHERE ua.organization_id = o.id
+         ORDER BY ua.meter_key, ua.period_start DESC, ua.measured_at DESC
+       ) latest
+     ) usage ON TRUE
+     LEFT JOIN ai_org_settings ai ON ai.organization_id = o.id
+     LEFT JOIN LATERAL (
+       SELECT COUNT(*)::INT AS "jobsLast30Days", MAX(occurred_at) AS "latestJobAt"
+       FROM ai_usage_events
+       WHERE organization_id = o.id
+         AND occurred_at >= NOW() - INTERVAL '30 days'
+     ) ai_usage ON TRUE
+     ORDER BY o.display_name, o.id`,
+    [actor.legacyUserId, actor.email],
+  )
+
+  return {
+    generatedAt: new Date().toISOString(),
+    workspaces: rows,
+  }
+}

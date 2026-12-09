@@ -58,12 +58,12 @@ function OrganizationInvitationAccept() {
 
   async function verifyCode(event) {
     event.preventDefault()
+    const code = new FormData(event.currentTarget).get('code')
     setStarting(true)
     setMessage('')
     setNotice('')
     try {
       const csrfToken = await getCsrfToken()
-      const formData = new FormData(event.currentTarget)
       const response = await fetch('/api/organization-auth/invitations/verify', {
         method: 'POST',
         credentials: 'same-origin',
@@ -71,7 +71,7 @@ function OrganizationInvitationAccept() {
           'Content-Type': 'application/json',
           'X-CSRF-Token': csrfToken,
         },
-        body: JSON.stringify({ code: formData.get('code') }),
+        body: JSON.stringify({ code }),
       })
       const result = await response.json()
       if (!response.ok) {

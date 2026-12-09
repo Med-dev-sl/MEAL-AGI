@@ -51,6 +51,7 @@ function PlatformInvitationNotice() {
 
   async function verifyCode(event) {
     event.preventDefault()
+    const code = new FormData(event.currentTarget).get('code')
     setStarting(true)
     setMessage('')
     setNotice('')
@@ -61,7 +62,6 @@ function PlatformInvitationNotice() {
       })
       const csrfResult = await csrfResponse.json()
       if (!csrfResponse.ok) throw new Error(csrfResult.error ?? 'Could not verify this invitation.')
-      const formData = new FormData(event.currentTarget)
       const response = await fetch('/api/platform-auth/invitations/verify', {
         method: 'POST',
         credentials: 'same-origin',
@@ -69,7 +69,7 @@ function PlatformInvitationNotice() {
           'Content-Type': 'application/json',
           'X-CSRF-Token': csrfResult.csrfToken,
         },
-        body: JSON.stringify({ code: formData.get('code') }),
+        body: JSON.stringify({ code }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? 'Could not verify the email code.')

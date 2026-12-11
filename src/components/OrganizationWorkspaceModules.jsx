@@ -67,6 +67,8 @@ const textFields = {
   ],
   forms: [
     ['description', 'Description', 'textarea'],
+    ['purpose', 'Collection purpose', 'textarea'],
+    ['language', 'Form language', 'text'],
     ['projectId', 'Project', 'project'],
   ],
   indicators: [
@@ -142,7 +144,10 @@ function emptyDetails(resourceType) {
   return resourceType === 'forms'
     ? {
         description: '',
+        purpose: '',
+        language: '',
         projectId: '',
+        sections: [],
         fields: [{ key: 'question_1', label: '', type: 'short_text', required: true, options: [] }],
       }
     : resourceType === 'feedback'
@@ -177,6 +182,8 @@ function WorkspaceModulePage({
   )
   const [records, setRecords] = useState([])
   const [projects, setProjects] = useState([])
+  const [indicators, setIndicators] = useState([])
+  const [indicatorError, setIndicatorError] = useState('')
   const [forms, setForms] = useState([])
   const [reportCounts, setReportCounts] = useState({})
   const [settings, setSettings] = useState(null)
@@ -194,6 +201,7 @@ function WorkspaceModulePage({
         ? subtab
         : section
   const path = basePath(workspace.id)
+  const canLoadIndicators = workspace.entitlements?.indicator_dashboards === true
 
   async function loadRecords(resourceType = selectedResource) {
     const result = await requestJson(`${path}/records/${resourceType}`)
@@ -220,6 +228,23 @@ function WorkspaceModulePage({
           ) {
             const projectResult = await requestJson(`${path}/records/projects`)
             if (active) setProjects(projectResult.records)
+          }
+          if (section === 'forms' && canLoadIndicators) {
+            try {
+              const indicatorResult = await requestJson(`${path}/records/indicators`)
+              if (active) {
+                setIndicators(indicatorResult.records)
+                setIndicatorError('')
+              }
+            } catch (indicatorLoadError) {
+              if (active) {
+                setIndicators([])
+                setIndicatorError(indicatorLoadError.message)
+              }
+            }
+          } else if (section === 'forms' && active) {
+            setIndicators([])
+            setIndicatorError('')
           }
           if (section === 'submissions') {
             const formsResult = await requestJson(`${path}/my/assigned-forms`)
@@ -252,7 +277,7 @@ function WorkspaceModulePage({
     return () => {
       active = false
     }
-  }, [path, section, subtab])
+  }, [canLoadIndicators, path, section, subtab])
 
   async function saveRecord(resourceType, payload, record) {
     setSaving(true)
@@ -573,6 +598,8 @@ function WorkspaceModulePage({
           />
       ) : editing?.kind === 'record' ? (
           <WorkspaceRecordForm
+            indicators={indicators}
+            indicatorError={indicatorError}
             projects={projects}
             reviews={forms}
             record={editingRecord}
@@ -682,16 +709,29 @@ function WorkspaceRecordForm({
   record,
   projects,
   reviews,
+  indicators,
+  indicatorError,
   saving,
   onCancel,
   onSave,
 }) {
   const [title, setTitle] = useState(record?.title ?? '')
   const [status, setStatus] = useState(record?.status ?? statusChoices[resourceType]?.[0] ?? 'active')
-  const [details, setDetails] = useState(() => ({
-    ...emptyDetails(resourceType),
-    ...(record?.details ?? {}),
-  }))
+  const [details, setDetails] = useState(() => {
+    const defaults = emptyDetails(resourceType)
+    const savedDetails = record?.details ?? {}
+    return {
+      ...defaults,
+      ...savedDetails,
+      ...(resourceType === 'forms'
+        ? {
+            fields: savedDetails.fields ?? defaults.fields,
+            sections: savedDetails.sections ?? [],
+          }
+        : {}),
+    }
+  })
+  const [previewing, setPreviewing] = useState(false)
   const definition = textFields[resourceType] ?? []
   const titleLabel = resourceType === 'people' ? 'Full name' : resourceType === 'partners' ? 'Partner name' : resourceType === 'indicators' ? 'Indicator name' : resourceType === 'forms' ? 'Form name' : resourceType === 'learning_reviews' ? 'Review title' : resourceType === 'actions' ? 'Action title' : resourceType === 'feedback' ? 'Subject' : 'Project name'
 
@@ -700,23 +740,53 @@ function WorkspaceRecordForm({
   }
 
   function updateFormField(index, key, value) {
-    setDetails((current) => ({
-      ...current,
-      fields: current.fields.map((field, fieldIndex) =>
-        fieldIndex === index
-          ? {
-              ...field,
-              [key]: value,
-              ...(key === 'type' && !['single_select', 'multiple_select', 'select_list'].includes(value)
-                ? { options: [] }
-                : {}),
-              ...(key === 'label'
-                ? { key: value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || `question_${index + 1}` }
-                : {}),
-            }
-          : field,
-      ),
-    }))
+    setDetails((current) => {
+      const fields = current.fields ?? []
+      let updatedKey
+      if (key === 'label') {
+        const base = value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || `question_${index + 1}`
+        updatedKey = base
+        let suffix = 2
+        while (fields.some((field, fieldIndex) => fieldIndex !== index && field.key === updatedKey)) {
+          const suffixText = `_${suffix}`
+          updatedKey = `${base.slice(0, 40 - suffixText.length)}${suffixText}`
+          suffix += 1
+        }
+      }
+      return {
+        ...current,
+        fields: fields.map((field, fieldIndex) =>
+          fieldIndex === index
+            ? {
+                ...field,
+                [key]: value,
+                ...(key === 'type'
+                  ? {
+                      ...(!['single_select', 'multiple_select', 'select_list'].includes(value)
+                        ? { options: [] }
+                        : {}),
+                      ...(value !== 'indicator_value' ? { indicatorId: null } : {}),
+                    }
+                  : {}),
+                ...(key === 'label' ? { key: updatedKey } : {}),
+              }
+            : field,
+        ),
+      }
+    })
+  }
+
+  function removeFormSection(index) {
+    setDetails((current) => {
+      const removedSectionId = current.sections[index]?.id
+      return {
+        ...current,
+        sections: current.sections.filter((_, sectionIndex) => sectionIndex !== index),
+        fields: current.fields.map((field) =>
+          field.sectionId === removedSectionId ? { ...field, sectionId: '' } : field,
+        ),
+      }
+    })
   }
 
   function submit(event) {
@@ -753,10 +823,20 @@ function WorkspaceRecordForm({
       ))}
       {resourceType === 'forms' && (
         <FormQuestions
-          fields={details.fields}
+          fields={details.fields ?? []}
+          indicators={indicators}
+          indicatorError={indicatorError}
+          onPreview={() => setPreviewing((current) => !current)}
+          previewing={previewing}
+          projectId={details.projectId}
+          sections={details.sections ?? []}
           onChange={setDetails}
           onFieldChange={updateFormField}
+          onRemoveSection={removeFormSection}
         />
+      )}
+      {resourceType === 'forms' && previewing && (
+        <FormPreview details={details} title={title || 'Untitled form'} />
       )}
       <div className="ngo-module-toolbar">
         <button className="ngo-module-primary" disabled={saving} type="submit">{saving ? 'Saving…' : 'Save'}</button>
@@ -812,14 +892,25 @@ function WorkspaceField({ name, label, type, details, onChange, projects, review
   )
 }
 
-function FormQuestions({ fields, onChange, onFieldChange }) {
+function FormQuestions({
+  fields,
+  sections,
+  indicators,
+  indicatorError,
+  projectId,
+  previewing,
+  onChange,
+  onFieldChange,
+  onRemoveSection,
+  onPreview,
+}) {
   function addField() {
     onChange((current) => ({
       ...current,
       fields: [
-        ...current.fields,
+        ...(current.fields ?? []),
         {
-          key: `question_${current.fields.length + 1}`,
+          key: nextQuestionKey(current.fields ?? []),
           label: '',
           type: 'short_text',
           required: false,
@@ -836,16 +927,85 @@ function FormQuestions({ fields, onChange, onFieldChange }) {
     }))
   }
 
+  function addSection() {
+    onChange((current) => {
+      const currentSections = current.sections ?? []
+      let number = currentSections.length + 1
+      while (currentSections.some((section) => section.id === `section_${number}`)) number += 1
+      return {
+        ...current,
+        sections: [
+          ...currentSections,
+          { id: `section_${number}`, title: '', instructions: '' },
+        ],
+      }
+    })
+  }
+
+  function updateSection(index, key, value) {
+    onChange((current) => ({
+      ...current,
+      sections: current.sections.map((section, sectionIndex) =>
+        sectionIndex === index ? { ...section, [key]: value } : section,
+      ),
+    }))
+  }
+
+  function moveField(index, offset) {
+    onChange((current) => {
+      const targetIndex = index + offset
+      if (targetIndex < 0 || targetIndex >= current.fields.length) return current
+      const updatedFields = [...current.fields]
+      const currentField = updatedFields[index]
+      updatedFields[index] = updatedFields[targetIndex]
+      updatedFields[targetIndex] = currentField
+      return { ...current, fields: updatedFields }
+    })
+  }
+
+  const availableIndicators = indicators.filter(
+    (indicator) => projectId && indicator.details?.projectId === projectId,
+  )
+
   return (
     <fieldset className="ngo-form-questions">
-      <legend>Form questions</legend>
+      <legend>Customize form</legend>
+      <p className="ngo-module-muted">Organize questions into sections, configure answer rules, and preview the collector experience.</p>
+      {indicatorError && <p className="ngo-inline-error" role="alert">Indicators could not be loaded: {indicatorError}</p>}
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-secondary" disabled={sections.length >= 30} onClick={addSection} type="button">+ Add section</button>
+        <button className="ngo-module-secondary" onClick={onPreview} type="button">{previewing ? 'Hide preview' : 'Preview form'}</button>
+      </div>
+      {sections.map((section, index) => (
+        <div className="ngo-form-question ngo-form-section" key={section.id}>
+          <strong>Section {index + 1}</strong>
+          <label>Section title
+            <input maxLength="120" onChange={(event) => updateSection(index, 'title', event.target.value)} required value={section.title} />
+          </label>
+          <label>Instructions (optional)
+            <textarea maxLength="500" onChange={(event) => updateSection(index, 'instructions', event.target.value)} rows="2" value={section.instructions ?? ''} />
+          </label>
+          <button className="ngo-module-secondary" onClick={() => onRemoveSection(index)} type="button">Remove section</button>
+        </div>
+      ))}
       {fields.map((field, index) => (
         <div className="ngo-form-question" key={`${index}-${field.key}`}>
+          <div className="ngo-module-toolbar">
+            <strong>Question {index + 1}</strong>
+            <button aria-label={`Move question ${index + 1} up`} className="ngo-module-secondary" disabled={index === 0} onClick={() => moveField(index, -1)} type="button">Move up</button>
+            <button aria-label={`Move question ${index + 1} down`} className="ngo-module-secondary" disabled={index === fields.length - 1} onClick={() => moveField(index, 1)} type="button">Move down</button>
+          </div>
           <label>Question label
             <input onChange={(event) => onFieldChange(index, 'label', event.target.value)} required value={field.label} />
           </label>
           <label>Help text (optional)
             <input maxLength="500" onChange={(event) => onFieldChange(index, 'helpText', event.target.value)} value={field.helpText ?? ''} />
+          </label>
+          <label>Section
+            <select onChange={(event) => onFieldChange(index, 'sectionId', event.target.value)} value={field.sectionId ?? ''}>
+              <option value="">No section</option>
+              {sections.map((section) => <option key={section.id} value={section.id}>{section.title || section.id}</option>)}
+            </select>
           </label>
           <label>Answer type
             <select
@@ -863,15 +1023,82 @@ function FormQuestions({ fields, onChange, onFieldChange }) {
               <option value="select_list">Configured list</option>
               <option value="yes_no">Yes / No</option>
               <option value="rating">Rating</option>
-              <option value="indicator_value">Indicator value</option>
+              {(availableIndicators.length > 0 || field.type === 'indicator_value') && (
+                <option value="indicator_value">Indicator value</option>
+              )}
             </select>
           </label>
+          {field.type === 'indicator_value' && (
+            <label>Linked indicator
+              <select onChange={(event) => onFieldChange(index, 'indicatorId', event.target.value || null)} required value={field.indicatorId ?? ''}>
+                <option value="">Choose an indicator</option>
+                {availableIndicators.map((indicator) => <option key={indicator.id} value={indicator.id}>{indicator.title}</option>)}
+              </select>
+            </label>
+          )}
           {['single_select', 'multiple_select', 'select_list'].includes(field.type) && (
             <label>Options (one per line)
               <textarea
                 onChange={(event) => onFieldChange(index, 'options', event.target.value.split('\n').map((option) => option.trim()).filter(Boolean))}
                 rows="3"
                 value={(field.options ?? []).join('\n')}
+              />
+            </label>
+          )}
+          {['integer', 'decimal', 'number', 'rating', 'indicator_value'].includes(field.type) && (
+            <div className="ngo-form-rule-grid">
+              <label>Minimum value
+                <input
+                  onChange={(event) => onFieldChange(index, 'validation', {
+                    ...field.validation,
+                    min: event.target.value === '' ? undefined : Number(event.target.value),
+                  })}
+                  step={['integer', 'rating'].includes(field.type) ? '1' : 'any'}
+                  type="number"
+                  value={field.validation?.min ?? ''}
+                />
+              </label>
+              <label>Maximum value
+                <input
+                  onChange={(event) => onFieldChange(index, 'validation', {
+                    ...field.validation,
+                    max: event.target.value === '' ? undefined : Number(event.target.value),
+                  })}
+                  step={['integer', 'rating'].includes(field.type) ? '1' : 'any'}
+                  type="number"
+                  value={field.validation?.max ?? ''}
+                />
+              </label>
+              <label>Unit (optional)
+                <input maxLength="80" onChange={(event) => onFieldChange(index, 'unit', event.target.value)} value={field.unit ?? ''} />
+              </label>
+            </div>
+          )}
+          {['short_text', 'long_text'].includes(field.type) && (
+            <div className="ngo-form-rule-grid">
+              <label>Minimum characters
+                <input max="5000" min="0" onChange={(event) => onFieldChange(index, 'validation', {
+                  ...field.validation,
+                  minLength: event.target.value === '' ? undefined : Number(event.target.value),
+                })} type="number" value={field.validation?.minLength ?? ''} />
+              </label>
+              <label>Maximum characters
+                <input max="5000" min="0" onChange={(event) => onFieldChange(index, 'validation', {
+                  ...field.validation,
+                  maxLength: event.target.value === '' ? undefined : Number(event.target.value),
+                })} type="number" value={field.validation?.maxLength ?? ''} />
+              </label>
+            </div>
+          )}
+          {['short_text', 'long_text', 'integer', 'decimal', 'number', 'rating', 'indicator_value'].includes(field.type) && (
+            <label>Validation message (optional)
+              <input
+                maxLength="250"
+                onChange={(event) => onFieldChange(index, 'validation', {
+                  ...field.validation,
+                  message: event.target.value || undefined,
+                })}
+                value={field.validation?.message ?? ''}
               />
             </label>
           )}
@@ -890,8 +1117,50 @@ function FormQuestions({ fields, onChange, onFieldChange }) {
           <button className="ngo-module-secondary" disabled={fields.length <= 1} onClick={() => removeField(index)} type="button">Remove question</button>
         </div>
       ))}
-      <button className="ngo-module-secondary" onClick={addField} type="button">+ Add question</button>
+      <button className="ngo-module-secondary" disabled={fields.length >= 100} onClick={addField} type="button">+ Add question</button>
     </fieldset>
+  )
+}
+
+function nextQuestionKey(fields) {
+  let number = fields.length + 1
+  while (fields.some((field) => field.key === `question_${number}`)) number += 1
+  return `question_${number}`
+}
+
+function FormPreview({ title, details }) {
+  const [answers, setAnswers] = useState({})
+  const fields = details.fields ?? []
+  const sections = details.sections ?? []
+  const unsectionedFields = fields.filter((field) => !field.sectionId)
+  return (
+    <section className="ngo-module-card ngo-form-preview">
+      <h2>{title}</h2>
+      {details.description && <p>{details.description}</p>}
+      {details.purpose && <p>{details.purpose}</p>}
+      {unsectionedFields.map((field) => (
+        <SubmissionField
+          field={field}
+          key={field.key}
+          onChange={(key, value) => setAnswers((current) => ({ ...current, [key]: value }))}
+          value={answers[field.key]}
+        />
+      ))}
+      {sections.map((section) => (
+        <fieldset className="ngo-module-fieldset ngo-form-preview-section" key={section.id}>
+          <legend>{section.title || section.id}</legend>
+          {section.instructions && <p className="ngo-module-muted">{section.instructions}</p>}
+          {fields.filter((field) => field.sectionId === section.id).map((field) => (
+            <SubmissionField
+              field={field}
+              key={field.key}
+              onChange={(key, value) => setAnswers((current) => ({ ...current, [key]: value }))}
+              value={answers[field.key]}
+            />
+          ))}
+        </fieldset>
+      ))}
+    </section>
   )
 }
 

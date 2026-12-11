@@ -18,6 +18,7 @@ export type QueuedSubmission = {
 
 export type CachedForm = {
   assignmentId: string
+  projectId: string
   formId: string
   formVersionId: string
   title: string
@@ -31,7 +32,13 @@ export type CachedForm = {
       sensitivity?: string
       helpText?: string
       options?: string[]
-      validation?: { maxLength?: number; minLength?: number; min?: number; max?: number }
+      validation?: {
+        maxLength?: number
+        minLength?: number
+        min?: number
+        max?: number
+        message?: string
+      }
       [key: string]: unknown
     }>
   }

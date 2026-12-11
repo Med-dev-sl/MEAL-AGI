@@ -335,6 +335,11 @@ brand-color settings; and audit history. The existing AI assistant remains
 available to organization owners when enabled by the assigned plan, including
 contextual summary and finding drafts in the project profile.
 
+Workspace form authors can organize and reorder questions, configure field
+validation and indicator links, and preview the collector form before saving.
+The field app groups its server-assigned forms by project and remains
+collection-only; it does not create or edit forms.
+
 The assigned plan gates form creation/submissions, indicator dashboards, CSV
 exports, and AI access through their respective entitlements. Workspace owners
 can manage records, settings, people, audit history, and exports. Members can

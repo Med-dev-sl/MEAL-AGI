@@ -85,6 +85,7 @@ export default function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [organizationId, setOrganizationId] = useState('')
   const [forms, setForms] = useState<CachedForm[]>([])
+  const [selectedProjectId, setSelectedProjectId] = useState('')
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('')
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({})
   const [reportingPeriod, setReportingPeriod] = useState('')
@@ -101,9 +102,24 @@ export default function App() {
     () => workspaces.find((workspace) => workspace.id === organizationId) ?? null,
     [organizationId, workspaces],
   )
+  const projectOptions = useMemo(() => {
+    const projects = new Map<string, string>()
+    for (const form of forms) {
+      if (form.projectId && !projects.has(form.projectId)) {
+        projects.set(form.projectId, form.projectTitle)
+      }
+    }
+    return [...projects].map(([id, title]) => ({ id, title }))
+  }, [forms])
+  const visibleForms = useMemo(
+    () => selectedProjectId
+      ? forms.filter((form) => form.projectId === selectedProjectId)
+      : forms,
+    [forms, selectedProjectId],
+  )
   const selectedForm = useMemo(
-    () => forms.find((form) => form.assignmentId === selectedAssignmentId) ?? null,
-    [forms, selectedAssignmentId],
+    () => visibleForms.find((form) => form.assignmentId === selectedAssignmentId) ?? null,
+    [visibleForms, selectedAssignmentId],
   )
 
   const loadWorkspace = useCallback(async (currentUser: User) => {
@@ -189,6 +205,7 @@ export default function App() {
           if (!active) return
           if (!cached.length) throw loadError
           setForms(cached)
+          setSelectedProjectId('')
           setSelectedAssignmentId(cached[0]?.assignmentId ?? '')
           setIsOffline(true)
           setNotice('Offline mode: only assignments previously approved for encrypted offline use are available.')
@@ -199,6 +216,7 @@ export default function App() {
       }
       if (!active) return
       setForms(result.forms)
+      setSelectedProjectId('')
       setSelectedAssignmentId(result.forms[0]?.assignmentId ?? '')
       try {
         await cacheAssignedForms(currentUser.id, currentOrganizationId, result.forms)
@@ -265,11 +283,23 @@ export default function App() {
       )) {
         return `${field.label} is required.`
       }
-      if (
-        typeof value === 'string' &&
-        value.length > (Number(field.validation?.maxLength) || 5000)
-      ) {
-        return `${field.label} is too long.`
+      const ruleMessage = field.validation?.message || `${field.label} does not meet the form rules.`
+      if (typeof value === 'string') {
+        const defaultMaxLength = field.type === 'short_text' ? 500 : 5000
+        if (
+          value.length > (field.validation?.maxLength ?? defaultMaxLength) ||
+          value.length < (field.validation?.minLength ?? 0)
+        ) {
+          return ruleMessage
+        }
+      }
+      if (typeof value === 'number' && (
+        (field.validation?.min !== undefined && value < field.validation.min) ||
+        (field.validation?.max !== undefined && value > field.validation.max) ||
+        (field.type === 'integer' && !Number.isInteger(value)) ||
+        (field.type === 'rating' && !Number.isInteger(value))
+      )) {
+        return ruleMessage
       }
     }
     return null
@@ -425,6 +455,7 @@ export default function App() {
       setUser(null)
       setWorkspaces([])
       setForms([])
+      setSelectedProjectId('')
       setSubmissions([])
       setOrganizationId('')
       setCodeRequested(false)
@@ -548,8 +579,51 @@ export default function App() {
                 <Text style={styles.muted}>No available forms are assigned to your project role.</Text>
               ) : (
                 <>
+                  <FieldLabel label="Project">
+                    <View style={styles.pills}>
+                      {projectOptions.length > 1 && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: !selectedProjectId }}
+                          onPress={() => {
+                            setSelectedProjectId('')
+                            setSelectedAssignmentId(forms[0]?.assignmentId ?? '')
+                            resetCapture()
+                          }}
+                          style={[styles.pill, !selectedProjectId && styles.pillSelected]}
+                        >
+                          <Text style={!selectedProjectId ? styles.pillTextSelected : styles.pillText}>
+                            All assigned projects
+                          </Text>
+                        </Pressable>
+                      )}
+                      {projectOptions.map((project) => (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: selectedProjectId === project.id }}
+                          key={project.id}
+                          onPress={() => {
+                            setSelectedProjectId(project.id)
+                            setSelectedAssignmentId(
+                              forms.find((form) => form.projectId === project.id)?.assignmentId ?? '',
+                            )
+                            resetCapture()
+                          }}
+                          style={[styles.pill, selectedProjectId === project.id && styles.pillSelected]}
+                        >
+                          <Text style={selectedProjectId === project.id ? styles.pillTextSelected : styles.pillText}>
+                            {project.title}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </FieldLabel>
+                  {visibleForms.length === 0 ? (
+                    <Text style={styles.muted}>No forms are assigned to this project.</Text>
+                  ) : (
+                    <>
                   <View style={styles.pills}>
-                    {forms.map((form) => (
+                    {visibleForms.map((form) => (
                       <Pressable
                         accessibilityRole="button"
                         key={form.assignmentId}
@@ -618,6 +692,8 @@ export default function App() {
                       )}
                     </>
                   ) : null}
+                    </>
+                  )}
                 </>
               )}
             </Card>

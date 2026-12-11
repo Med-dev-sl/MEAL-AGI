@@ -40,6 +40,38 @@ test('form records validate question keys, types, and required flags', () => {
   )
 })
 
+test('form records preserve sections and question customization settings', () => {
+  const record = validateWorkspaceRecord('forms', {
+    title: 'Household survey',
+    details: {
+      purpose: 'Track household access to services.',
+      language: 'en',
+      sections: [{
+        id: 'household',
+        title: 'Household details',
+        instructions: 'Answer for the primary household.',
+      }],
+      fields: [{
+        key: 'household_size',
+        label: 'Household size',
+        type: 'integer',
+        required: true,
+        options: [],
+        unit: 'people',
+        sectionId: 'household',
+        validation: { min: 1, max: 30, message: 'Enter a value from 1 to 30.' },
+      }],
+    },
+  })
+
+  assert.equal(record.details.purpose, 'Track household access to services.')
+  assert.equal(record.details.language, 'en')
+  assert.equal(record.details.sections[0].id, 'household')
+  assert.equal(record.details.fields[0].sectionId, 'household')
+  assert.equal(record.details.fields[0].unit, 'people')
+  assert.equal(record.details.fields[0].validation.message, 'Enter a value from 1 to 30.')
+})
+
 test('published form submissions require valid required answers and reject unknown fields', () => {
   const fields = [
     { key: 'district', label: 'District', type: 'short_text', required: true, options: [] },
@@ -101,6 +133,20 @@ test('typed form answers enforce numeric bounds and multi-select options', () =>
   assert.throws(
     () => validateSubmissionAnswers(fields, { age: 30, services: ['unknown'] }),
     /Choose valid options/,
+  )
+})
+
+test('submission validation reports a form designer custom rule message', () => {
+  assert.throws(
+    () => validateSubmissionAnswers([{
+      key: 'age',
+      label: 'Age',
+      type: 'integer',
+      required: true,
+      options: [],
+      validation: { min: 1, max: 120, message: 'Enter an age from 1 to 120.' },
+    }], { age: 121 }),
+    /Enter an age from 1 to 120/,
   )
 })
 

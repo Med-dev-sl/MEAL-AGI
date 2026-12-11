@@ -317,6 +317,31 @@
   background: #fcfbfd;
 }
 
+.ngo-form-section {
+  background: #f7f4fa;
+}
+
+.ngo-form-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.ngo-form-preview {
+  display: grid;
+  gap: 14px;
+}
+
+.ngo-form-preview h2,
+.ngo-form-preview p {
+  margin: 0;
+}
+
+.ngo-form-preview-section {
+  display: grid;
+  gap: 12px;
+}
+
 .ngo-report-card {
   display: grid;
   gap: 10px;

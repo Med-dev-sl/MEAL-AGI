@@ -684,7 +684,9 @@ export function validateSubmissionAnswers(fields, answers) {
           ) ||
           value.length < (field.validation?.minLength ?? 0)
         ) {
-          throw new WorkspaceInputError(`${field.label} must be valid text.`)
+          throw new WorkspaceInputError(
+            field.validation?.message || `${field.label} must be valid text.`,
+          )
         }
         normalized[field.key] = value.trim()
         break
@@ -698,7 +700,9 @@ export function validateSubmissionAnswers(fields, answers) {
             (field.validation?.min !== undefined && number < field.validation.min) ||
             (field.validation?.max !== undefined && number > field.validation.max)
           ) {
-            throw new WorkspaceInputError(`${field.label} is outside the allowed range.`)
+            throw new WorkspaceInputError(
+              field.validation?.message || `${field.label} is outside the allowed range.`,
+            )
           }
           normalized[field.key] = number
         }
@@ -713,7 +717,9 @@ export function validateSubmissionAnswers(fields, answers) {
           (field.validation?.min !== undefined && number < field.validation.min) ||
           (field.validation?.max !== undefined && number > field.validation.max)
         ) {
-          throw new WorkspaceInputError(`${field.label} is outside the allowed range.`)
+          throw new WorkspaceInputError(
+            field.validation?.message || `${field.label} is outside the allowed range.`,
+          )
         }
         normalized[field.key] = number
         break

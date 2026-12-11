@@ -794,29 +794,73 @@ function WorkspaceRecordForm({
   }
 
   return (
-    <form className="ngo-module-card ngo-module-form" onSubmit={submit}>
-      <h2>{record ? `Edit ${resourceLabel(resourceType)}` : `New ${resourceLabel(resourceType)}`}</h2>
-      <label>{titleLabel}<input maxLength="160" onChange={(event) => setTitle(event.target.value)} required value={title} /></label>
-      {resourceType !== 'submissions' && (
+    <form
+      className={`ngo-module-card ngo-module-form${resourceType === 'forms' ? ' ngo-form-builder' : ''}`}
+      onSubmit={submit}
+    >
+      {resourceType === 'forms' ? (
+        <header className="ngo-form-builder-header">
+          <div>
+            <span className="ngo-form-kicker">FORM DESIGNER · DRAFT</span>
+            <h2>{record ? 'Edit form' : 'Create a form'}</h2>
+            <p>Build a clear, field-ready form. Preview it before you publish and assign it to a project.</p>
+          </div>
+          <span className="ngo-form-draft-badge">Draft</span>
+        </header>
+      ) : (
+        <h2>{record ? `Edit ${resourceLabel(resourceType)}` : `New ${resourceLabel(resourceType)}`}</h2>
+      )}
+      {resourceType !== 'forms' && (
+        <label>{titleLabel}<input maxLength="160" onChange={(event) => setTitle(event.target.value)} required value={title} /></label>
+      )}
+      {resourceType !== 'submissions' && resourceType !== 'forms' && (
         <label>Status
           <select onChange={(event) => setStatus(event.target.value)} value={status}>
             {(statusChoices[resourceType] ?? []).map((value) => <option key={value} value={value}>{labelize(value)}</option>)}
           </select>
         </label>
       )}
-      {definition.map(([key, label, type, choices]) => (
-        <WorkspaceField
-          choices={choices}
-          details={details}
-          key={key}
-          label={label}
-          name={key}
-          onChange={updateDetail}
-          projects={projects}
-          reviews={reviews}
-          type={type}
-        />
-      ))}
+      {resourceType === 'forms' ? (
+        <section className="ngo-form-details-card">
+          <div className="ngo-form-step-heading">
+            <span className="ngo-form-step-number">01</span>
+            <div>
+              <h3>Form details</h3>
+              <p>Give your form a name and explain what it is for.</p>
+            </div>
+          </div>
+          <div className="ngo-form-details-grid">
+            <label className="ngo-form-field-wide">Form name
+              <input maxLength="160" onChange={(event) => setTitle(event.target.value)} required value={title} />
+            </label>
+            {definition.map(([key, label, type, choices]) => (
+              <WorkspaceField
+                choices={choices}
+                details={details}
+                key={key}
+                label={label}
+                name={key}
+                onChange={updateDetail}
+                projects={projects}
+                reviews={reviews}
+                type={type}
+              />
+            ))}
+          </div>
+        </section>
+      ) : definition.map(([key, label, type, choices]) => (
+          <WorkspaceField
+            choices={choices}
+            details={details}
+            key={key}
+            label={label}
+            name={key}
+            onChange={updateDetail}
+            projects={projects}
+            reviews={reviews}
+            type={type}
+          />
+        ))}
       {resourceType === 'forms' && (
         <FormQuestions
           fields={details.fields ?? []}
@@ -835,7 +879,9 @@ function WorkspaceRecordForm({
         <FormPreview details={details} title={title || 'Untitled form'} />
       )}
       <div className="ngo-module-toolbar">
-        <button className="ngo-module-primary" disabled={saving} type="submit">{saving ? 'Saving…' : 'Save'}</button>
+        <button className="ngo-module-primary" disabled={saving} type="submit">
+          {saving ? 'Saving…' : resourceType === 'forms' ? 'Save draft' : 'Save'}
+        </button>
         <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
       </div>
     </form>
@@ -847,7 +893,7 @@ function WorkspaceField({ name, label, type, details, onChange, projects, review
   if (type === 'project' || type === 'review') {
     const options = type === 'project' ? projects : reviews
     return (
-      <label>{label}
+      <label className={type === 'project' ? 'ngo-form-field-wide' : undefined}>{label}
         <select onChange={(event) => onChange(name, event.target.value)} value={value ?? ''}>
           <option value="">Not linked</option>
           {options.map((record) => <option key={record.id} value={record.id}>{record.title}</option>)}
@@ -864,7 +910,7 @@ function WorkspaceField({ name, label, type, details, onChange, projects, review
     )
   }
   if (type === 'textarea') {
-    return <label>{label}<textarea maxLength={name === 'message' ? 5000 : 5000} onChange={(event) => onChange(name, event.target.value)} rows="4" value={value ?? ''} /></label>
+    return <label className={['description', 'purpose'].includes(name) ? 'ngo-form-field-wide' : undefined}>{label}<textarea maxLength={name === 'message' ? 5000 : 5000} onChange={(event) => onChange(name, event.target.value)} rows="4" value={value ?? ''} /></label>
   }
   if (type === 'choice') {
     return (
@@ -965,155 +1011,207 @@ function FormQuestions({
 
   return (
     <fieldset className="ngo-form-questions">
-      <legend>Customize form</legend>
-      <p className="ngo-module-muted">Organize questions into sections, configure answer rules, and preview the collector experience.</p>
-      {indicatorError && <p className="ngo-inline-error" role="alert">Indicators could not be loaded: {indicatorError}</p>}
-      <div className="ngo-module-toolbar">
-        <button className="ngo-module-secondary" disabled={sections.length >= 30} onClick={addSection} type="button">+ Add section</button>
-        <button className="ngo-module-secondary" onClick={onPreview} type="button">{previewing ? 'Hide preview' : 'Preview form'}</button>
-      </div>
-      {sections.map((section, index) => (
-        <div className="ngo-form-question ngo-form-section" key={section.id}>
-          <strong>Section {index + 1}</strong>
-          <label>Section title
-            <input maxLength="120" onChange={(event) => updateSection(index, 'title', event.target.value)} required value={section.title} />
-          </label>
-          <label>Instructions (optional)
-            <textarea maxLength="500" onChange={(event) => updateSection(index, 'instructions', event.target.value)} rows="2" value={section.instructions ?? ''} />
-          </label>
-          <button className="ngo-module-secondary" onClick={() => onRemoveSection(index)} type="button">Remove section</button>
+      <legend className="ngo-module-sr-only">Form questions</legend>
+      <div className="ngo-form-step-heading">
+        <span className="ngo-form-step-number">02</span>
+        <div>
+          <h3>Build your form</h3>
+          <p>Add questions, group them into sections, and set response rules.</p>
         </div>
-      ))}
-      {fields.map((field, index) => (
-        <div className="ngo-form-question" key={`${index}-${field.key}`}>
-          <div className="ngo-module-toolbar">
-            <strong>Question {index + 1}</strong>
-            <button aria-label={`Move question ${index + 1} up`} className="ngo-module-secondary" disabled={index === 0} onClick={() => moveField(index, -1)} type="button">Move up</button>
-            <button aria-label={`Move question ${index + 1} down`} className="ngo-module-secondary" disabled={index === fields.length - 1} onClick={() => moveField(index, 1)} type="button">Move down</button>
-          </div>
-          <label>Question label
-            <input onChange={(event) => onFieldChange(index, 'label', event.target.value)} required value={field.label} />
-          </label>
-          <label>Help text (optional)
-            <input maxLength="500" onChange={(event) => onFieldChange(index, 'helpText', event.target.value)} value={field.helpText ?? ''} />
-          </label>
-          <label>Section
-            <select onChange={(event) => onFieldChange(index, 'sectionId', event.target.value)} value={field.sectionId ?? ''}>
-              <option value="">No section</option>
-              {sections.map((section) => <option key={section.id} value={section.id}>{section.title || section.id}</option>)}
-            </select>
-          </label>
-          <label>Answer type
-            <select
-              onChange={(event) => onFieldChange(index, 'type', event.target.value)}
-              value={field.type}
-            >
-              <option value="short_text">Short text</option>
-              <option value="long_text">Long text</option>
-              <option value="integer">Whole number</option>
-              <option value="decimal">Decimal</option>
-              <option value="number">Legacy number</option>
-              <option value="date">Date</option>
-              <option value="single_select">Single choice</option>
-              <option value="multiple_select">Multiple choice</option>
-              <option value="select_list">Configured list</option>
-              <option value="yes_no">Yes / No</option>
-              <option value="rating">Rating</option>
-              {(availableIndicators.length > 0 || field.type === 'indicator_value') && (
-                <option value="indicator_value">Indicator value</option>
-              )}
-            </select>
-          </label>
-          {field.type === 'indicator_value' && (
-            <label>Linked indicator
-              <select onChange={(event) => onFieldChange(index, 'indicatorId', event.target.value || null)} required value={field.indicatorId ?? ''}>
-                <option value="">Choose an indicator</option>
-                {availableIndicators.map((indicator) => <option key={indicator.id} value={indicator.id}>{indicator.title}</option>)}
-              </select>
-            </label>
-          )}
-          {['single_select', 'multiple_select', 'select_list'].includes(field.type) && (
-            <label>Options (one per line)
-              <textarea
-                onChange={(event) => onFieldChange(index, 'options', event.target.value.split('\n').map((option) => option.trim()).filter(Boolean))}
-                rows="3"
-                value={(field.options ?? []).join('\n')}
-              />
-            </label>
-          )}
-          {['integer', 'decimal', 'number', 'rating', 'indicator_value'].includes(field.type) && (
-            <div className="ngo-form-rule-grid">
-              <label>Minimum value
-                <input
-                  onChange={(event) => onFieldChange(index, 'validation', {
-                    ...field.validation,
-                    min: event.target.value === '' ? undefined : Number(event.target.value),
-                  })}
-                  step={['integer', 'rating'].includes(field.type) ? '1' : 'any'}
-                  type="number"
-                  value={field.validation?.min ?? ''}
-                />
+        <span className="ngo-form-question-count">{fields.length} question{fields.length === 1 ? '' : 's'}</span>
+      </div>
+      {indicatorError && <p className="ngo-inline-error" role="alert">Indicators could not be loaded: {indicatorError}</p>}
+      <div className="ngo-form-builder-actions">
+        <button className="ngo-module-secondary" disabled={sections.length >= 30} onClick={addSection} type="button">
+          <span aria-hidden="true">＋</span> Add section
+        </button>
+        <button className="ngo-module-secondary" onClick={onPreview} type="button">
+          <span aria-hidden="true">◉</span> {previewing ? 'Hide preview' : 'Preview form'}
+        </button>
+      </div>
+      {sections.length > 0 && (
+        <div className="ngo-form-sections-list">
+          {sections.map((section, index) => (
+            <section className="ngo-form-section-card" key={section.id}>
+              <div className="ngo-form-section-header">
+                <span className="ngo-form-section-mark" aria-hidden="true">S{index + 1}</span>
+                <div>
+                  <strong>{section.title || `Section ${index + 1}`}</strong>
+                  <span>Group related questions together</span>
+                </div>
+                <button className="ngo-form-text-button" onClick={() => onRemoveSection(index)} type="button">
+                  Remove section
+                </button>
+              </div>
+              <div className="ngo-form-section-fields">
+                <label>Section title
+                  <input maxLength="120" onChange={(event) => updateSection(index, 'title', event.target.value)} required value={section.title} />
+                </label>
+                <label>Instructions <span className="ngo-form-optional">Optional</span>
+                  <textarea maxLength="500" onChange={(event) => updateSection(index, 'instructions', event.target.value)} placeholder="Tell collectors what to consider before answering." rows="2" value={section.instructions ?? ''} />
+                </label>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+      <div className="ngo-form-questions-list">
+        {fields.map((field, index) => (
+          <article className="ngo-form-question" key={`${index}-${field.key}`}>
+            <header className="ngo-form-question-header">
+              <span className="ngo-form-question-number">{String(index + 1).padStart(2, '0')}</span>
+              <div className="ngo-form-question-heading">
+                <strong>Question {index + 1}</strong>
+                <span>Field ID <code>{field.key}</code></span>
+              </div>
+              <div className="ngo-form-question-actions">
+                <button aria-label={`Move question ${index + 1} up`} className="ngo-form-icon-button" disabled={index === 0} onClick={() => moveField(index, -1)} title="Move up" type="button">↑</button>
+                <button aria-label={`Move question ${index + 1} down`} className="ngo-form-icon-button" disabled={index === fields.length - 1} onClick={() => moveField(index, 1)} title="Move down" type="button">↓</button>
+                <button aria-label={`Remove question ${index + 1}`} className="ngo-form-icon-button ngo-form-icon-danger" disabled={fields.length <= 1} onClick={() => removeField(index)} title="Remove question" type="button">×</button>
+              </div>
+            </header>
+            <div className="ngo-form-question-grid">
+              <label className="ngo-form-field-wide">Question label
+                <input onChange={(event) => onFieldChange(index, 'label', event.target.value)} placeholder="e.g. How many people live in this household?" required value={field.label} />
               </label>
-              <label>Maximum value
-                <input
-                  onChange={(event) => onFieldChange(index, 'validation', {
-                    ...field.validation,
-                    max: event.target.value === '' ? undefined : Number(event.target.value),
-                  })}
-                  step={['integer', 'rating'].includes(field.type) ? '1' : 'any'}
-                  type="number"
-                  value={field.validation?.max ?? ''}
-                />
+              <label className="ngo-form-field-wide">Help text <span className="ngo-form-optional">Optional</span>
+                <input maxLength="500" onChange={(event) => onFieldChange(index, 'helpText', event.target.value)} placeholder="Add guidance to help the collector answer accurately." value={field.helpText ?? ''} />
               </label>
-              <label>Unit (optional)
-                <input maxLength="80" onChange={(event) => onFieldChange(index, 'unit', event.target.value)} value={field.unit ?? ''} />
+              <label>Answer type
+                <select onChange={(event) => onFieldChange(index, 'type', event.target.value)} value={field.type}>
+                  <option value="short_text">Short text</option>
+                  <option value="long_text">Long text</option>
+                  <option value="integer">Whole number</option>
+                  <option value="decimal">Decimal</option>
+                  <option value="number">Legacy number</option>
+                  <option value="date">Date</option>
+                  <option value="single_select">Single choice</option>
+                  <option value="multiple_select">Multiple choice</option>
+                  <option value="select_list">Configured list</option>
+                  <option value="yes_no">Yes / No</option>
+                  <option value="rating">Rating</option>
+                  {(availableIndicators.length > 0 || field.type === 'indicator_value') && (
+                    <option value="indicator_value">Indicator value</option>
+                  )}
+                </select>
+              </label>
+              <label>Section
+                <select onChange={(event) => onFieldChange(index, 'sectionId', event.target.value)} value={field.sectionId ?? ''}>
+                  <option value="">No section</option>
+                  {sections.map((section) => <option key={section.id} value={section.id}>{section.title || section.id}</option>)}
+                </select>
               </label>
             </div>
-          )}
-          {['short_text', 'long_text'].includes(field.type) && (
-            <div className="ngo-form-rule-grid">
-              <label>Minimum characters
-                <input max="5000" min="0" onChange={(event) => onFieldChange(index, 'validation', {
-                  ...field.validation,
-                  minLength: event.target.value === '' ? undefined : Number(event.target.value),
-                })} type="number" value={field.validation?.minLength ?? ''} />
+            {field.type === 'indicator_value' && (
+              <label>Linked indicator
+                <select onChange={(event) => onFieldChange(index, 'indicatorId', event.target.value || null)} required value={field.indicatorId ?? ''}>
+                  <option value="">Choose an indicator</option>
+                  {availableIndicators.map((indicator) => <option key={indicator.id} value={indicator.id}>{indicator.title}</option>)}
+                </select>
               </label>
-              <label>Maximum characters
-                <input max="5000" min="0" onChange={(event) => onFieldChange(index, 'validation', {
-                  ...field.validation,
-                  maxLength: event.target.value === '' ? undefined : Number(event.target.value),
-                })} type="number" value={field.validation?.maxLength ?? ''} />
+            )}
+            {['single_select', 'multiple_select', 'select_list'].includes(field.type) && (
+              <label>Answer choices <span className="ngo-form-optional">One per line</span>
+                <textarea
+                  className="ngo-form-options-input"
+                  onChange={(event) => onFieldChange(index, 'options', event.target.value.split('\n').map((option) => option.trim()).filter(Boolean))}
+                  placeholder={'Option 1\nOption 2\nOption 3'}
+                  rows="4"
+                  value={(field.options ?? []).join('\n')}
+                />
               </label>
-            </div>
-          )}
-          {['short_text', 'long_text', 'integer', 'decimal', 'number', 'rating', 'indicator_value'].includes(field.type) && (
-            <label>Validation message (optional)
-              <input
-                maxLength="250"
-                onChange={(event) => onFieldChange(index, 'validation', {
+            )}
+            {['integer', 'decimal', 'number', 'rating', 'indicator_value'].includes(field.type) && (
+              <div className="ngo-form-rules-panel">
+                <div className="ngo-form-rules-heading">
+                  <strong>Response rules</strong>
+                  <span>Optional</span>
+                </div>
+                <div className="ngo-form-rule-grid">
+                  <label>Minimum value
+                    <input
+                      onChange={(event) => onFieldChange(index, 'validation', {
+                        ...field.validation,
+                        min: event.target.value === '' ? undefined : Number(event.target.value),
+                      })}
+                      step={['integer', 'rating'].includes(field.type) ? '1' : 'any'}
+                      type="number"
+                      value={field.validation?.min ?? ''}
+                    />
+                  </label>
+                  <label>Maximum value
+                    <input
+                      onChange={(event) => onFieldChange(index, 'validation', {
+                        ...field.validation,
+                        max: event.target.value === '' ? undefined : Number(event.target.value),
+                      })}
+                      step={['integer', 'rating'].includes(field.type) ? '1' : 'any'}
+                      type="number"
+                      value={field.validation?.max ?? ''}
+                    />
+                  </label>
+                  <label>Unit <span className="ngo-form-optional">Optional</span>
+                    <input maxLength="80" onChange={(event) => onFieldChange(index, 'unit', event.target.value)} placeholder="e.g. people" value={field.unit ?? ''} />
+                  </label>
+                </div>
+              </div>
+            )}
+            {['short_text', 'long_text'].includes(field.type) && (
+              <div className="ngo-form-rules-panel">
+                <div className="ngo-form-rules-heading">
+                  <strong>Response rules</strong>
+                  <span>Optional</span>
+                </div>
+                <div className="ngo-form-rule-grid">
+                  <label>Minimum characters
+                    <input max="5000" min="0" onChange={(event) => onFieldChange(index, 'validation', {
+                      ...field.validation,
+                      minLength: event.target.value === '' ? undefined : Number(event.target.value),
+                    })} type="number" value={field.validation?.minLength ?? ''} />
+                  </label>
+                  <label>Maximum characters
+                    <input max="5000" min="0" onChange={(event) => onFieldChange(index, 'validation', {
+                      ...field.validation,
+                      maxLength: event.target.value === '' ? undefined : Number(event.target.value),
+                    })} type="number" value={field.validation?.maxLength ?? ''} />
+                  </label>
+                  <label className="ngo-form-rule-message">Validation message <span className="ngo-form-optional">Optional</span>
+                    <input maxLength="250" onChange={(event) => onFieldChange(index, 'validation', {
+                      ...field.validation,
+                      message: event.target.value || undefined,
+                    })} placeholder="Shown when the answer does not meet the rule." value={field.validation?.message ?? ''} />
+                  </label>
+                </div>
+              </div>
+            )}
+            {['integer', 'decimal', 'number', 'rating', 'indicator_value'].includes(field.type) && (
+              <label>Validation message <span className="ngo-form-optional">Optional</span>
+                <input maxLength="250" onChange={(event) => onFieldChange(index, 'validation', {
                   ...field.validation,
                   message: event.target.value || undefined,
-                })}
-                value={field.validation?.message ?? ''}
-              />
-            </label>
-          )}
-          <label>Sensitivity
-            <select onChange={(event) => onFieldChange(index, 'sensitivity', event.target.value)} value={field.sensitivity ?? 'standard'}>
-              <option value="standard">Standard</option>
-              <option value="personal">Personal</option>
-              <option value="restricted">Restricted</option>
-              <option value="safeguarding">Safeguarding</option>
-            </select>
-          </label>
-          <label className="ngo-module-checkbox">
-            <input checked={field.required} onChange={(event) => onFieldChange(index, 'required', event.target.checked)} type="checkbox" />
-            Required
-          </label>
-          <button className="ngo-module-secondary" disabled={fields.length <= 1} onClick={() => removeField(index)} type="button">Remove question</button>
-        </div>
-      ))}
-      <button className="ngo-module-secondary" disabled={fields.length >= 100} onClick={addField} type="button">+ Add question</button>
+                })} placeholder="Shown when the answer is outside the allowed range." value={field.validation?.message ?? ''} />
+              </label>
+            )}
+            <footer className="ngo-form-question-footer">
+              <label>Sensitivity
+                <select onChange={(event) => onFieldChange(index, 'sensitivity', event.target.value)} value={field.sensitivity ?? 'standard'}>
+                  <option value="standard">Standard</option>
+                  <option value="personal">Personal</option>
+                  <option value="restricted">Restricted</option>
+                  <option value="safeguarding">Safeguarding</option>
+                </select>
+              </label>
+              <label className="ngo-form-required-toggle">
+                <input checked={field.required} onChange={(event) => onFieldChange(index, 'required', event.target.checked)} type="checkbox" />
+                <span>Required question</span>
+              </label>
+            </footer>
+          </article>
+        ))}
+      </div>
+      <button className="ngo-form-add-question" disabled={fields.length >= 100} onClick={addField} type="button">
+        <span aria-hidden="true">＋</span> Add question
+      </button>
     </fieldset>
   )
 }
@@ -1131,31 +1229,44 @@ function FormPreview({ title, details }) {
   const unsectionedFields = fields.filter((field) => !field.sectionId)
   return (
     <section className="ngo-module-card ngo-form-preview">
-      <h2>{title}</h2>
-      {details.description && <p>{details.description}</p>}
-      {details.purpose && <p>{details.purpose}</p>}
-      {unsectionedFields.map((field) => (
-        <SubmissionField
-          field={field}
-          key={field.key}
-          onChange={(key, value) => setAnswers((current) => ({ ...current, [key]: value }))}
-          value={answers[field.key]}
-        />
-      ))}
-      {sections.map((section) => (
-        <fieldset className="ngo-module-fieldset ngo-form-preview-section" key={section.id}>
-          <legend>{section.title || section.id}</legend>
-          {section.instructions && <p className="ngo-module-muted">{section.instructions}</p>}
-          {fields.filter((field) => field.sectionId === section.id).map((field) => (
-            <SubmissionField
-              field={field}
-              key={field.key}
-              onChange={(key, value) => setAnswers((current) => ({ ...current, [key]: value }))}
-              value={answers[field.key]}
-            />
-          ))}
-        </fieldset>
-      ))}
+      <header className="ngo-form-preview-header">
+        <div>
+          <span className="ngo-form-kicker">LIVE PREVIEW</span>
+          <h2>{title}</h2>
+        </div>
+        <span className="ngo-form-preview-device">Web &amp; mobile</span>
+      </header>
+      <div className="ngo-form-preview-canvas">
+        {(details.description || details.purpose) && (
+          <div className="ngo-form-preview-intro">
+            {details.purpose && <p>{details.purpose}</p>}
+            {details.description && <p>{details.description}</p>}
+          </div>
+        )}
+        {unsectionedFields.map((field) => (
+          <SubmissionField
+            field={field}
+            key={field.key}
+            onChange={(key, value) => setAnswers((current) => ({ ...current, [key]: value }))}
+            value={answers[field.key]}
+          />
+        ))}
+        {sections.map((section) => (
+          <fieldset className="ngo-module-fieldset ngo-form-preview-section" key={section.id}>
+            <legend>{section.title || section.id}</legend>
+            {section.instructions && <p className="ngo-module-muted">{section.instructions}</p>}
+            {fields.filter((field) => field.sectionId === section.id).map((field) => (
+              <SubmissionField
+                field={field}
+                key={field.key}
+                onChange={(key, value) => setAnswers((current) => ({ ...current, [key]: value }))}
+                value={answers[field.key]}
+              />
+            ))}
+          </fieldset>
+        ))}
+        <div className="ngo-form-preview-submit">Submit response</div>
+      </div>
     </section>
   )
 }

@@ -324,8 +324,13 @@ function ProjectPage({ workspace, canManage }) {
     setSaving(true)
     setError('')
     setNotice('')
+    const {
+      name: projectTitle,
+      codeCorrectionReason,
+      ...projectDetails
+    } = details
     const normalizedDetails = {
-      ...details,
+      ...projectDetails,
       objectives: Array.isArray(details.objectives) ? details.objectives : splitLines(details.objectives ?? ''),
       expectedOutcomes: Array.isArray(details.expectedOutcomes) ? details.expectedOutcomes : splitLines(details.expectedOutcomes ?? ''),
       administrativeHierarchy: Array.isArray(details.administrativeHierarchy)
@@ -345,7 +350,7 @@ function ProjectPage({ workspace, canManage }) {
     try {
       if (creating) {
         const result = await mutate(apiPath(workspace.id, '/records/projects'), 'POST', {
-          title: details.name,
+          title: projectTitle,
           status: 'draft',
           managerMemberId,
           details: normalizedDetails,
@@ -355,9 +360,9 @@ function ProjectPage({ workspace, canManage }) {
         setNotice('Project draft created and its accountable manager assigned.')
       } else {
         const result = await mutate(`${projectPath}/${encodeURIComponent(profile.project.id)}`, 'PATCH', {
-          title: details.name ?? profile.project.title,
+          title: projectTitle ?? profile.project.title,
           expectedUpdatedAt: profile.project.updatedAt,
-          codeCorrectionReason: details.codeCorrectionReason ?? '',
+          codeCorrectionReason: codeCorrectionReason ?? '',
           details: normalizedDetails,
         })
         setProfile((current) => ({

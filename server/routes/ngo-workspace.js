@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { getSessionUser } from '../auth/session.js'
 import { requireCsrf } from '../auth/csrf.js'
@@ -60,6 +60,19 @@ function route(handler) {
 function sendJson(response, status, body) {
   response.setHeader('Cache-Control', 'no-store')
   response.status(status).json(body)
+}
+
+function stableSerialize(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableSerialize).join(',')}]`
+  }
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableSerialize(value[key])}`)
+      .join(',')}}`
+  }
+  return JSON.stringify(value)
 }
 
 async function attachWorkspace(request, response, next) {
@@ -356,11 +369,12 @@ router.get(
        WHERE assignment.organization_id = $1
          AND assignment.status = 'active'
          AND version.status = 'published'
-         AND project.status = 'active'
+         AND project.status IN ('active', 'on_hold', 'completed')
          AND COALESCE(project.details->>'allowNewSubmissions', 'false') = 'true'
          AND (
            $3::BOOLEAN OR (
-             member.id IS NOT NULL AND
+           member.id IS NOT NULL AND
+           membership.project_role IN ('project_manager', 'meal_admin', 'field_officer') AND
              assignment.audience->'roles' ? membership.project_role
            )
          )
@@ -2059,9 +2073,12 @@ router.get(
     if (!request.workspace.isManager && resourceType === 'people') {
       throw new WorkspaceRequestError('Workspace owner permission is required.', 403)
     }
+    values.push(request.workspace.userId)
+    const callerIdParameter = values.length
     const { rows } = await pool.query(
       `SELECT id::TEXT AS id, resource_type AS "resourceType", title, status,
-          details, created_at AS "createdAt", updated_at AS "updatedAt"
+          details, (created_by = $${callerIdParameter}) AS "canCorrect",
+          created_at AS "createdAt", updated_at AS "updatedAt"
        FROM organization_workspace_records
        WHERE organization_id = $1 AND resource_type = $2
          AND status <> 'archived' ${ownershipFilter}
@@ -2101,7 +2118,24 @@ router.post(
       let formVersionId = null
       let clientSubmissionId = null
       let reportingPeriod = null
+      let submissionPayloadHash = null
       if (resourceType === 'submissions') {
+        const submissionKeys = new Set([
+          'assignmentId',
+          'formId',
+          'clientSubmissionId',
+          'reportingPeriod',
+          'answers',
+          'offline',
+        ])
+        if (
+          !request.body ||
+          typeof request.body !== 'object' ||
+          Array.isArray(request.body) ||
+          Object.keys(request.body).some((key) => !submissionKeys.has(key))
+        ) {
+          throw new WorkspaceInputError('Submission contains an unsupported field.')
+        }
         const assignmentId = request.body?.assignmentId
         clientSubmissionId = request.body?.clientSubmissionId
         if (
@@ -2112,10 +2146,20 @@ router.post(
         ) {
           throw new WorkspaceInputError('Choose an assigned form and provide a valid submission ID.')
         }
+        submissionPayloadHash = createHash('sha256')
+          .update(stableSerialize({
+            assignmentId,
+            formId: request.body?.formId ?? null,
+            reportingPeriod: request.body?.reportingPeriod ?? null,
+            answers: request.body?.answers ?? null,
+            offline: request.body?.offline ?? false,
+          }))
+          .digest('hex')
         const { rows: priorSubmissions } = await client.query(
           `SELECT id::TEXT AS id, title, status, details,
               (created_by = $3) AS "isCreator", form_version_id::TEXT AS "formVersionId",
               client_submission_id::TEXT AS "clientSubmissionId",
+              submission_payload_hash AS "submissionPayloadHash",
               reporting_period AS "reportingPeriod",
               created_at AS "createdAt", updated_at AS "updatedAt"
            FROM organization_workspace_records
@@ -2127,9 +2171,13 @@ router.post(
           if (!priorSubmissions[0].isCreator) {
             throw new WorkspaceRequestError('This submission ID has already been used.', 409)
           }
+          if (priorSubmissions[0].submissionPayloadHash !== submissionPayloadHash) {
+            throw new WorkspaceRequestError('This submission ID was already used for different form data.', 409)
+          }
           replayedSubmission = true
           const priorSubmission = { ...priorSubmissions[0] }
           delete priorSubmission.isCreator
+          delete priorSubmission.submissionPayloadHash
           return priorSubmission
         }
 
@@ -2172,6 +2220,12 @@ router.post(
         }
         if (request.body?.offline === true && !assignment.offlineAllowed) {
           throw new WorkspaceRequestError('Offline collection is not enabled for this assignment.', 409)
+        }
+        if (
+          request.body?.offline === true &&
+          assignment.form.fields.some((field) => field.sensitivity !== 'standard')
+        ) {
+          throw new WorkspaceRequestError('Forms with non-standard sensitivity fields cannot be collected offline.', 409)
         }
         if (
           request.body?.formId &&
@@ -2217,7 +2271,7 @@ router.post(
           throw new WorkspaceRequestError('This form is outside its assigned collection window.', 409)
         }
         if (
-          assignment.projectStatus !== 'active' ||
+          !['active', 'on_hold', 'completed'].includes(assignment.projectStatus) ||
           assignment.allowNewSubmissions !== 'true'
         ) {
           throw new WorkspaceRequestError('This project is not accepting new submissions.', 409)
@@ -2236,6 +2290,13 @@ router.post(
           throw new WorkspaceRequestError('Published form version is invalid.', 409)
         }
         formVersionId = assignment.formVersionId
+        if (
+          request.body?.reportingPeriod !== undefined &&
+          request.body.reportingPeriod !== null &&
+          typeof request.body.reportingPeriod !== 'string'
+        ) {
+          throw new WorkspaceInputError('Reporting period must be text.')
+        }
         reportingPeriod = typeof request.body?.reportingPeriod === 'string'
           ? request.body.reportingPeriod.trim()
           : null
@@ -2365,8 +2426,8 @@ router.post(
         `INSERT INTO organization_workspace_records
           (id, organization_id, resource_type, title, status, details,
            created_by, updated_by, form_version_id, client_submission_id,
-           reporting_period)
-         VALUES ($1, $2, $3, $4, $5, $6::JSONB, $7, $7, $8, $9, $10)
+          reporting_period, submission_payload_hash)
+         VALUES ($1, $2, $3, $4, $5, $6::JSONB, $7, $7, $8, $9, $10, $11)
           ON CONFLICT (organization_id, client_submission_id)
             WHERE resource_type = 'submissions' AND client_submission_id IS NOT NULL
           DO NOTHING
@@ -2386,6 +2447,7 @@ router.post(
           formVersionId,
           clientSubmissionId,
           reportingPeriod,
+          resourceType === 'submissions' ? submissionPayloadHash : null,
         ],
       )
       if (!rows[0] && clientSubmissionId) {
@@ -2394,6 +2456,7 @@ router.post(
               status, details, (created_by = $3) AS "isCreator",
               form_version_id::TEXT AS "formVersionId",
               client_submission_id::TEXT AS "clientSubmissionId",
+              submission_payload_hash AS "submissionPayloadHash",
               reporting_period AS "reportingPeriod",
               created_at AS "createdAt", updated_at AS "updatedAt"
            FROM organization_workspace_records
@@ -2404,9 +2467,13 @@ router.post(
         if (!duplicateRows[0]?.isCreator) {
           throw new WorkspaceRequestError('This submission ID has already been used.', 409)
         }
+        if (duplicateRows[0].submissionPayloadHash !== submissionPayloadHash) {
+          throw new WorkspaceRequestError('This submission ID was already used for different form data.', 409)
+        }
         replayedSubmission = true
         const duplicate = { ...duplicateRows[0] }
         delete duplicate.isCreator
+        delete duplicate.submissionPayloadHash
         return duplicate
       }
       if (resourceType === 'projects') {
@@ -2441,6 +2508,86 @@ router.post(
       return rows[0]
     })
     sendJson(response, replayedSubmission ? 200 : 201, { record })
+  }),
+)
+
+router.patch(
+  '/:organizationId/records/submissions/:recordId/correction',
+  requireCsrf,
+  route(async (request, response) => {
+    const { recordId } = request.params
+    if (!uuidPattern.test(recordId)) {
+      throw new WorkspaceRequestError('Submission was not found.', 404)
+    }
+    await requireEntitlement(request, 'custom_form_builder')
+    if (
+      !request.body ||
+      typeof request.body !== 'object' ||
+      Array.isArray(request.body) ||
+      Object.keys(request.body).some((key) => key !== 'answers')
+    ) {
+      throw new WorkspaceInputError('Submission correction details are invalid.')
+    }
+    const record = await withTransaction(async (client) => {
+      const { rows: currentRows } = await client.query(
+        `SELECT id::TEXT AS id, title, status, details,
+            (created_by = $3) AS "isCreator"
+         FROM organization_workspace_records
+         WHERE organization_id = $1 AND resource_type = 'submissions'
+           AND id = $2
+         FOR UPDATE`,
+        [request.workspace.id, recordId, request.workspace.userId],
+      )
+      const current = currentRows[0]
+      if (!current) throw new WorkspaceRequestError('Submission was not found.', 404)
+      if (!current.isCreator) {
+        throw new WorkspaceRequestError('Only the original collector can correct this submission.', 403)
+      }
+      if (current.status !== 'returned') {
+        throw new WorkspaceRequestError('Only a returned submission can be corrected.', 409)
+      }
+      const answers = validateSubmissionAnswers(
+        current.details.fieldSnapshot,
+        request.body.answers,
+      )
+      const details = {
+        ...current.details,
+        answers,
+        qualityStatus: 'submitted',
+        qualityNote: null,
+        correctionCount: (current.details.correctionCount ?? 0) + 1,
+      }
+      const { rows } = await client.query(
+        `UPDATE organization_workspace_records
+         SET status = 'submitted', details = $3::JSONB,
+             updated_by = $4, updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2
+         RETURNING id::TEXT AS id, resource_type AS "resourceType", title,
+           status, details, created_at AS "createdAt", updated_at AS "updatedAt"`,
+        [
+          request.workspace.id,
+          recordId,
+          JSON.stringify(details),
+          request.workspace.userId,
+        ],
+      )
+      await client.query(
+        `INSERT INTO organization_workspace_submission_reviews
+          (organization_id, submission_id, reviewer_id, decision, reason)
+         VALUES ($1, $2, $3, 'corrected', NULL)`,
+        [request.workspace.id, recordId, request.workspace.userId],
+      )
+      await writeAudit(
+        client,
+        request,
+        'submission.corrected',
+        'submissions',
+        recordId,
+        'Collector corrected a returned submission.',
+      )
+      return rows[0]
+    })
+    sendJson(response, 200, { record })
   }),
 )
 

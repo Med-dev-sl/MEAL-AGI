@@ -303,3 +303,282 @@ test('workspace managers can create records and audit them in the same tenant', 
     assert.equal(auditQuery.values[0], organizationA)
   })
 })
+
+test('assigned form submissions return idempotent receipts and reject changed retries', async () => {
+  const formId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+  const assignmentId = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+  const versionId = '99999999-9999-4999-8999-999999999999'
+  const projectId = '88888888-8888-4888-8888-888888888888'
+  const clientSubmissionId = '77777777-7777-4777-8777-777777777777'
+  let storedSubmission = null
+  const baseQuery = sessionQueries()
+  const query = async (sql, values) => {
+    if (sql.includes('FROM organization_plan_assignments')) {
+      return { rows: [{ entitlements: { custom_form_builder: true } }] }
+    }
+    return baseQuery(sql, values)
+  }
+  const transactionQuery = async (sql, values) => {
+    if (sql.includes('client_submission_id = $2')) {
+      return {
+        rows: storedSubmission
+          ? [{
+              id: storedSubmission.id,
+              title: storedSubmission.title,
+              status: storedSubmission.status,
+              details: storedSubmission.details,
+              isCreator: storedSubmission.createdBy === values[2],
+              formVersionId: storedSubmission.formVersionId,
+              clientSubmissionId: storedSubmission.clientSubmissionId,
+              submissionPayloadHash: storedSubmission.submissionPayloadHash,
+              reportingPeriod: storedSubmission.reportingPeriod,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            }]
+          : [],
+      }
+    }
+    if (sql.includes('FROM organization_workspace_form_assignments assignment')) {
+      return {
+        rows: [{
+          projectId,
+          roles: ['field_officer'],
+          availableFrom: null,
+          availableUntil: null,
+          offlineAllowed: false,
+          allowLateSubmissions: false,
+          reviewRequired: true,
+          formVersionId: versionId,
+          formId,
+          versionNumber: 1,
+          formTitle: 'Visit check',
+          form: {
+            projectId,
+            fields: [{
+              key: 'households',
+              label: 'Households reached',
+              type: 'integer',
+              required: true,
+              options: [],
+              validation: { min: 0 },
+            }],
+          },
+          projectStatus: 'active',
+          allowNewSubmissions: 'true',
+        }],
+      }
+    }
+    if (sql.includes('SELECT id FROM organization_workspace_records')) {
+      return { rows: [{ id: projectId }] }
+    }
+    if (sql.includes('SELECT 1 FROM organization_workspace_records')) {
+      return { rows: [{}], rowCount: 1 }
+    }
+    if (sql.startsWith('INSERT INTO organization_workspace_records')) {
+      storedSubmission = {
+        id: values[0],
+        resourceType: values[2],
+        title: values[3],
+        status: values[4],
+        details: JSON.parse(values[5]),
+        createdBy: values[6],
+        formVersionId: values[7],
+        clientSubmissionId: values[8],
+        reportingPeriod: values[9],
+        submissionPayloadHash: values[10],
+      }
+      return {
+        rows: [{
+          id: storedSubmission.id,
+          resourceType: storedSubmission.resourceType,
+          title: storedSubmission.title,
+          status: storedSubmission.status,
+          details: storedSubmission.details,
+          formVersionId: storedSubmission.formVersionId,
+          clientSubmissionId: storedSubmission.clientSubmissionId,
+          reportingPeriod: storedSubmission.reportingPeriod,
+        }],
+      }
+    }
+    return { rows: [], rowCount: 1 }
+  }
+
+  await withWorkspaceServer({ user: { id: 7 }, query, transactionQuery }, async (origin) => {
+    const endpoint = `${origin}/api/v1/organization/workspaces/${organizationA}/records/submissions`
+    const body = {
+      assignmentId,
+      formId,
+      clientSubmissionId,
+      answers: { households: '12' },
+    }
+    const first = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify(body),
+    })
+    const firstResult = await first.json()
+    assert.equal(first.status, 201)
+    assert.equal(firstResult.record.formVersionId, versionId)
+    assert.equal(firstResult.record.status, 'submitted')
+
+    const replay = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify(body),
+    })
+    assert.equal(replay.status, 200)
+    assert.equal((await replay.json()).record.id, firstResult.record.id)
+
+    const changedRetry = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ ...body, answers: { households: 13 } }),
+    })
+    assert.equal(changedRetry.status, 409)
+  })
+})
+
+test('assigned form submissions enforce the assigned project role', async () => {
+  const formId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+  const assignmentId = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+  const versionId = '99999999-9999-4999-8999-999999999999'
+  const projectId = '88888888-8888-4888-8888-888888888888'
+  const baseQuery = sessionQueries({ role: 'member' })
+  const query = async (sql, values) => {
+    if (sql.includes('FROM organization_plan_assignments')) {
+      return { rows: [{ entitlements: { custom_form_builder: true } }] }
+    }
+    return baseQuery(sql, values)
+  }
+  const transactionQuery = async (sql) => {
+    if (sql.includes('client_submission_id = $2')) return { rows: [] }
+    if (sql.includes('FROM organization_workspace_form_assignments assignment')) {
+      return {
+        rows: [{
+          projectId,
+          roles: ['reviewer'],
+          availableFrom: null,
+          availableUntil: null,
+          offlineAllowed: false,
+          allowLateSubmissions: false,
+          reviewRequired: true,
+          formVersionId: versionId,
+          formId,
+          versionNumber: 1,
+          formTitle: 'Visit check',
+          form: {
+            projectId,
+            fields: [{
+              key: 'households',
+              label: 'Households reached',
+              type: 'integer',
+              required: true,
+              options: [],
+              validation: {},
+            }],
+          },
+          projectStatus: 'active',
+          allowNewSubmissions: 'true',
+        }],
+      }
+    }
+    if (sql.includes('SELECT membership.project_role AS "projectRole"')) {
+      return { rows: [{ projectRole: 'field_officer' }] }
+    }
+    return { rows: [], rowCount: 0 }
+  }
+
+  await withWorkspaceServer({
+    user: { id: 7 },
+    query,
+    transactionQuery,
+  }, async (origin) => {
+    const response = await fetch(
+      `${origin}/api/v1/organization/workspaces/${organizationA}/records/submissions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({
+          assignmentId,
+          formId,
+          clientSubmissionId: '77777777-7777-4777-8777-777777777777',
+          answers: { households: 12 },
+        }),
+      },
+    )
+    assert.equal(response.status, 403)
+    assert.match((await response.json()).error, /does not allow you to collect/i)
+  })
+})
+
+test('only the original collector can resubmit a valid correction after return', async () => {
+  const recordId = '66666666-6666-4666-8666-666666666666'
+  const baseQuery = sessionQueries()
+  const query = async (sql, values) => {
+    if (sql.includes('FROM organization_plan_assignments')) {
+      return { rows: [{ entitlements: { custom_form_builder: true } }] }
+    }
+    return baseQuery(sql, values)
+  }
+  const historyWrites = []
+  const transactionQuery = async (sql, values) => {
+    if (sql.includes('FOR UPDATE') && sql.includes("resource_type = 'submissions'")) {
+      return {
+        rows: [{
+          id: recordId,
+          title: 'Visit check submission',
+          status: 'returned',
+          isCreator: true,
+          details: {
+            formTitle: 'Visit check',
+            qualityStatus: 'returned',
+            qualityNote: 'Check the number.',
+            answers: { households: 12 },
+            fieldSnapshot: [{
+              key: 'households',
+              label: 'Households reached',
+              type: 'integer',
+              required: true,
+              options: [],
+              validation: { min: 0 },
+            }],
+          },
+        }],
+      }
+    }
+    if (sql.startsWith('UPDATE organization_workspace_records')) {
+      const details = JSON.parse(values[2])
+      return {
+        rows: [{
+          id: recordId,
+          resourceType: 'submissions',
+          title: 'Visit check submission',
+          status: 'submitted',
+          details,
+        }],
+      }
+    }
+    if (sql.includes('INSERT INTO organization_workspace_submission_reviews')) {
+      historyWrites.push({ sql, values })
+    }
+    return { rows: [], rowCount: 1 }
+  }
+
+  await withWorkspaceServer({ user: { id: 7 }, query, transactionQuery }, async (origin) => {
+    const response = await fetch(
+      `${origin}/api/v1/organization/workspaces/${organizationA}/records/submissions/${recordId}/correction`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ answers: { households: '14' } }),
+      },
+    )
+    const result = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(result.record.status, 'submitted')
+    assert.deepEqual(result.record.details.answers, { households: 14 })
+    assert.equal(result.record.details.qualityNote, null)
+    assert.equal(result.record.details.correctionCount, 1)
+    assert.equal(historyWrites[0].values[3], 'corrected')
+  })
+})

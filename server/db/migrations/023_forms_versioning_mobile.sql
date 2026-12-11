@@ -177,7 +177,9 @@ WHERE form.resource_type = 'forms'
 ALTER TABLE organization_workspace_records
   ADD COLUMN form_version_id UUID,
   ADD COLUMN client_submission_id UUID,
-  ADD COLUMN reporting_period TEXT;
+  ADD COLUMN reporting_period TEXT,
+  ADD COLUMN submission_payload_hash TEXT
+    CHECK (submission_payload_hash IS NULL OR submission_payload_hash ~ '^[0-9a-f]{64}$');
 
 UPDATE organization_workspace_records submission
 SET form_version_id = version.id
@@ -203,7 +205,7 @@ CREATE TABLE organization_workspace_submission_reviews (
   organization_id UUID NOT NULL,
   submission_id UUID NOT NULL,
   reviewer_id BIGINT NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
-  decision TEXT NOT NULL CHECK (decision IN ('approved', 'returned', 'rejected', 'flagged')),
+  decision TEXT NOT NULL CHECK (decision IN ('approved', 'returned', 'rejected', 'flagged', 'corrected')),
   reason TEXT,
   occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   FOREIGN KEY (organization_id, submission_id)
@@ -214,6 +216,20 @@ CREATE TABLE organization_workspace_submission_reviews (
 CREATE INDEX organization_workspace_submission_reviews_history_idx
   ON organization_workspace_submission_reviews
     (organization_id, submission_id, occurred_at DESC, id DESC);
+
+CREATE FUNCTION prevent_submission_review_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'Submission review history is append-only';
+  RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER organization_workspace_submission_review_immutable
+BEFORE UPDATE OR DELETE ON organization_workspace_submission_reviews
+FOR EACH ROW EXECUTE FUNCTION prevent_submission_review_mutation();
 
 CREATE TABLE mobile_auth_sessions (
   id UUID PRIMARY KEY,

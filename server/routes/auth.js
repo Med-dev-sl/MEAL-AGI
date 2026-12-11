@@ -245,7 +245,7 @@ router.post('/mobile/verify', mobileVerifyLimiter, async (request, response) => 
   }
   response.setHeader('Cache-Control', 'no-store')
   response.json({
-    user: { email: user.email, role: user.role },
+    user: { id: user.id, email: user.email, role: user.role },
     accessToken,
     refreshToken,
     accessExpiresIn: 900,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   validateSubmissionAnswers,
+  validateSubmissionReview,
   validateWorkspaceRecord,
   WorkspaceInputError,
 } from './modules.js'
@@ -67,6 +68,56 @@ test('published form submissions require valid required answers and reject unkno
         unexpected: 'value',
       }),
     /unknown form question/,
+  )
+})
+
+test('typed form answers enforce numeric bounds and multi-select options', () => {
+  const fields = [
+    {
+      key: 'age',
+      label: 'Age',
+      type: 'integer',
+      required: true,
+      options: [],
+      validation: { min: 1, max: 120 },
+    },
+    {
+      key: 'services',
+      label: 'Services received',
+      type: 'multiple_select',
+      required: true,
+      options: ['water', 'health'],
+    },
+  ]
+
+  assert.deepEqual(
+    validateSubmissionAnswers(fields, { age: '30', services: ['water'] }),
+    { age: 30, services: ['water'] },
+  )
+  assert.throws(
+    () => validateSubmissionAnswers(fields, { age: 121, services: ['water'] }),
+    /outside the allowed range/,
+  )
+  assert.throws(
+    () => validateSubmissionAnswers(fields, { age: 30, services: ['unknown'] }),
+    /Choose valid options/,
+  )
+})
+
+test('submission reviews support approval, correction, and rejection decisions', () => {
+  const current = {
+    answers: { count: 4 },
+    qualityStatus: 'submitted',
+    qualityNote: null,
+  }
+  for (const status of ['approved', 'returned', 'rejected', 'flagged']) {
+    const result = validateSubmissionReview({ status, qualityNote: 'Checked' }, current)
+    assert.equal(result.status, status)
+    assert.equal(result.details.qualityStatus, status)
+  }
+  assert.throws(
+    () => validateSubmissionReview({ status: 'invalid' }, current),
+    WorkspaceInputError,
   )
 })
 

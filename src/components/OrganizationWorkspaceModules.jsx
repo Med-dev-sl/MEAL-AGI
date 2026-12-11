@@ -9,7 +9,7 @@ const moduleInfo = {
   },
   forms: {
     title: 'Forms and data collection',
-    description: 'Design, publish, and version online data-collection forms.',
+    description: 'Build versioned forms, assign project roles, and configure encrypted mobile collection.',
   },
   submissions: {
     title: 'Submissions and data quality',
@@ -47,7 +47,7 @@ const moduleInfo = {
 
 const statusChoices = {
   projects: ['draft', 'active', 'on_hold', 'completed', 'archived'],
-  forms: ['draft', 'published', 'archived'],
+  forms: ['draft'],
   indicators: ['on_track', 'at_risk', 'off_track', 'archived'],
   feedback: ['open', 'in_review', 'resolved', 'archived'],
   learning_reviews: ['planned', 'completed', 'archived'],
@@ -284,6 +284,84 @@ function WorkspaceModulePage({
     }
   }
 
+  async function runFormAction(form, action) {
+    if (
+      action === 'archive' &&
+      !window.confirm(`Archive "${form.title}" and revoke its active assignments?`)
+    ) {
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const token = await csrfToken()
+      const result = await requestJson(`${path}/forms/${encodeURIComponent(form.id)}/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        body: JSON.stringify({}),
+      })
+      await loadRecords('forms')
+      setNotice(
+        action === 'publish'
+          ? 'Form version published.'
+          : action === 'archive'
+            ? 'Form archived and active assignments revoked.'
+            : `Draft version ${result.form.details.schemaVersion} created.`,
+      )
+    } catch (actionError) {
+      setError(actionError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveFormAssignment(formId, payload) {
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const token = await csrfToken()
+      await requestJson(`${path}/forms/${encodeURIComponent(formId)}/assignments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        body: JSON.stringify(payload),
+      })
+      setEditing(null)
+      setNotice('Form assigned to the selected project and roles.')
+    } catch (assignmentError) {
+      setError(assignmentError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveSubmissionCorrection(record, payload) {
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const token = await csrfToken()
+      const response = await requestJson(
+        `${path}/records/submissions/${encodeURIComponent(record.id)}/correction`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+          body: JSON.stringify(payload),
+        },
+      )
+      setEditing(null)
+      setNotice('Corrected submission returned for review.')
+      await loadRecords('submissions')
+      return response.record
+    } catch (correctionError) {
+      setError(correctionError.message)
+      return null
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function saveSettings(event) {
     event.preventDefault()
     setSaving(true)
@@ -484,6 +562,15 @@ function WorkspaceModulePage({
             onCancel={() => setEditing(null)}
             onSave={(payload) => saveRecord('submissions', payload, null)}
           />
+      ) : editing?.kind === 'assignment' ? (
+          <FormAssignmentForm
+            form={editing.form}
+            path={path}
+            projects={projects}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={(payload) => saveFormAssignment(editing.form.id, payload)}
+          />
       ) : editing?.kind === 'record' ? (
           <WorkspaceRecordForm
             projects={projects}
@@ -493,6 +580,13 @@ function WorkspaceModulePage({
             saving={saving}
             onCancel={() => setEditing(null)}
             onSave={(payload) => saveRecord(resourceType, payload, editingRecord)}
+          />
+      ) : editing?.kind === 'correction' ? (
+          <SubmissionCorrection
+            record={editing.record}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={(payload) => saveSubmissionCorrection(editing.record, payload)}
           />
       ) : null}
       {!editing && (
@@ -507,6 +601,17 @@ function WorkspaceModulePage({
           }}
           onReview={(record) => {
             setEditing({ kind: 'review', record })
+            setError('')
+            setNotice('')
+          }}
+          onCorrection={(record) => {
+            setEditing({ kind: 'correction', record })
+            setError('')
+            setNotice('')
+          }}
+          onFormAction={(record, action) => runFormAction(record, action)}
+          onAssignForm={(record) => {
+            setEditing({ kind: 'assignment', form: record })
             setError('')
             setNotice('')
           }}
@@ -602,6 +707,9 @@ function WorkspaceRecordForm({
           ? {
               ...field,
               [key]: value,
+              ...(key === 'type' && !['single_select', 'multiple_select', 'select_list'].includes(value)
+                ? { options: [] }
+                : {}),
               ...(key === 'label'
                 ? { key: value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || `question_${index + 1}` }
                 : {}),
@@ -736,6 +844,9 @@ function FormQuestions({ fields, onChange, onFieldChange }) {
           <label>Question label
             <input onChange={(event) => onFieldChange(index, 'label', event.target.value)} required value={field.label} />
           </label>
+          <label>Help text (optional)
+            <input maxLength="500" onChange={(event) => onFieldChange(index, 'helpText', event.target.value)} value={field.helpText ?? ''} />
+          </label>
           <label>Answer type
             <select
               onChange={(event) => onFieldChange(index, 'type', event.target.value)}
@@ -743,13 +854,19 @@ function FormQuestions({ fields, onChange, onFieldChange }) {
             >
               <option value="short_text">Short text</option>
               <option value="long_text">Long text</option>
-              <option value="number">Number</option>
+              <option value="integer">Whole number</option>
+              <option value="decimal">Decimal</option>
+              <option value="number">Legacy number</option>
               <option value="date">Date</option>
               <option value="single_select">Single choice</option>
+              <option value="multiple_select">Multiple choice</option>
+              <option value="select_list">Configured list</option>
               <option value="yes_no">Yes / No</option>
+              <option value="rating">Rating</option>
+              <option value="indicator_value">Indicator value</option>
             </select>
           </label>
-          {field.type === 'single_select' && (
+          {['single_select', 'multiple_select', 'select_list'].includes(field.type) && (
             <label>Options (one per line)
               <textarea
                 onChange={(event) => onFieldChange(index, 'options', event.target.value.split('\n').map((option) => option.trim()).filter(Boolean))}
@@ -758,6 +875,14 @@ function FormQuestions({ fields, onChange, onFieldChange }) {
               />
             </label>
           )}
+          <label>Sensitivity
+            <select onChange={(event) => onFieldChange(index, 'sensitivity', event.target.value)} value={field.sensitivity ?? 'standard'}>
+              <option value="standard">Standard</option>
+              <option value="personal">Personal</option>
+              <option value="restricted">Restricted</option>
+              <option value="safeguarding">Safeguarding</option>
+            </select>
+          </label>
           <label className="ngo-module-checkbox">
             <input checked={field.required} onChange={(event) => onFieldChange(index, 'required', event.target.checked)} type="checkbox" />
             Required
@@ -767,6 +892,129 @@ function FormQuestions({ fields, onChange, onFieldChange }) {
       ))}
       <button className="ngo-module-secondary" onClick={addField} type="button">+ Add question</button>
     </fieldset>
+  )
+}
+
+function FormAssignmentForm({ form, path, projects, saving, onCancel, onSave }) {
+  const [versions, setVersions] = useState([])
+  const [formVersionId, setFormVersionId] = useState('')
+  const [projectId, setProjectId] = useState(form.details.projectId ?? '')
+  const [roles, setRoles] = useState(['field_officer'])
+  const [availableFrom, setAvailableFrom] = useState('')
+  const [availableUntil, setAvailableUntil] = useState('')
+  const [offlineAllowed, setOfflineAllowed] = useState(false)
+  const [allowLateSubmissions, setAllowLateSubmissions] = useState(false)
+  const [reviewRequired, setReviewRequired] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    requestJson(`${path}/forms/${encodeURIComponent(form.id)}/versions`)
+      .then((result) => {
+        if (!active) return
+        const published = result.versions.filter((version) => version.status === 'published')
+        setVersions(published)
+        setFormVersionId(published[0]?.id ?? '')
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [form.id, path])
+
+  const activeVersion = versions.find((version) => version.id === formVersionId)
+  const hasSensitiveFields = (activeVersion?.schema.details?.fields ?? []).some(
+    (field) => field.sensitivity !== 'standard',
+  )
+
+  function toggleRole(role) {
+    setRoles((current) =>
+      current.includes(role)
+        ? current.filter((value) => value !== role)
+        : [...current, role],
+    )
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    setError('')
+    if (!formVersionId || !projectId || !roles.length) {
+      setError('Choose a published version, project, and at least one collection role.')
+      return
+    }
+    if (offlineAllowed && hasSensitiveFields) {
+      setError('Forms with personal or restricted fields cannot be cached offline.')
+      return
+    }
+    onSave({
+      formVersionId,
+      projectId,
+      roles,
+      availableFrom: availableFrom ? new Date(availableFrom).toISOString() : null,
+      availableUntil: availableUntil ? new Date(availableUntil).toISOString() : null,
+      offlineAllowed,
+      allowLateSubmissions,
+      reviewRequired,
+    })
+  }
+
+  return (
+    <form className="ngo-module-card ngo-module-form" onSubmit={submit}>
+      <h2>Assign {form.title}</h2>
+      {error && <p className="ngo-inline-error" role="alert">{error}</p>}
+      <label>Published form version
+        <select onChange={(event) => setFormVersionId(event.target.value)} required value={formVersionId}>
+          <option value="">Choose a published version</option>
+          {versions.map((version) => (
+            <option key={version.id} value={version.id}>
+              Version {version.versionNumber}{version.changeSummary ? ` · ${version.changeSummary}` : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>Project
+        <select onChange={(event) => setProjectId(event.target.value)} required value={projectId}>
+          <option value="">Choose a project</option>
+          {projects.filter((project) => project.status === 'active').map((project) => (
+            <option key={project.id} value={project.id}>{project.title}</option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="ngo-form-questions">
+        <legend>Who can collect this form?</legend>
+        {[
+          ['field_officer', 'Field officer'],
+          ['project_manager', 'Project manager'],
+          ['meal_admin', 'MEAL administrator'],
+          ['reviewer', 'Submission reviewer'],
+        ].map(([value, label]) => (
+          <label className="ngo-module-checkbox" key={value}>
+            <input checked={roles.includes(value)} onChange={() => toggleRole(value)} type="checkbox" />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <label>Available from (optional)<input onChange={(event) => setAvailableFrom(event.target.value)} type="datetime-local" value={availableFrom} /></label>
+      <label>Available until (optional)<input onChange={(event) => setAvailableUntil(event.target.value)} type="datetime-local" value={availableUntil} /></label>
+      <label className="ngo-module-checkbox">
+        <input checked={offlineAllowed} disabled={hasSensitiveFields} onChange={(event) => setOfflineAllowed(event.target.checked)} type="checkbox" />
+        Allow encrypted offline collection (standard-sensitivity fields only)
+      </label>
+      <label className="ngo-module-checkbox">
+        <input checked={allowLateSubmissions} onChange={(event) => setAllowLateSubmissions(event.target.checked)} type="checkbox" />
+        Accept late sync after the availability window
+      </label>
+      <label className="ngo-module-checkbox">
+        <input checked={reviewRequired} onChange={(event) => setReviewRequired(event.target.checked)} type="checkbox" />
+        Require reviewer decision
+      </label>
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving || !versions.length} type="submit">{saving ? 'Assigning…' : 'Save assignment'}</button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
   )
 }
 
@@ -897,6 +1145,33 @@ function SubmissionField({ field, value, onChange }) {
   )
 }
 
+function SubmissionCorrection({ record, saving, onCancel, onSave }) {
+  const [answers, setAnswers] = useState({ ...record.details.answers })
+  return (
+    <form className="ngo-module-card ngo-module-form" onSubmit={(event) => {
+      event.preventDefault()
+      onSave({ answers })
+    }}>
+      <h2>Correct returned submission</h2>
+      <p className="ngo-module-muted">
+        {record.details.formTitle} · Reviewer note: {record.details.qualityNote || 'No note supplied'}
+      </p>
+      {record.details.fieldSnapshot.map((field) => (
+        <SubmissionField
+          field={field}
+          key={field.key}
+          onChange={(key, value) => setAnswers((current) => ({ ...current, [key]: value }))}
+          value={answers[field.key]}
+        />
+      ))}
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving} type="submit">{saving ? 'Submitting…' : 'Return corrected submission'}</button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
 function SubmissionReview({ record, saving, onCancel, onSave }) {
   const [status, setStatus] = useState(record.details.qualityStatus ?? record.status)
   const [qualityNote, setQualityNote] = useState(record.details.qualityNote ?? '')
@@ -917,6 +1192,7 @@ function SubmissionReview({ record, saving, onCancel, onSave }) {
       </dl>
       <label>Data quality status
         <select onChange={(event) => setStatus(event.target.value)} value={status}>
+          <option value="accepted">Accepted</option>
           <option value="submitted">Submitted</option>
           <option value="in_review">In review</option>
           <option value="approved">Approved</option>
@@ -934,7 +1210,16 @@ function SubmissionReview({ record, saving, onCancel, onSave }) {
   )
 }
 
-function RecordList({ resourceType, records, canManage, onEdit, onReview }) {
+function RecordList({
+  resourceType,
+  records,
+  canManage,
+  onEdit,
+  onReview,
+  onCorrection,
+  onFormAction,
+  onAssignForm,
+}) {
   if (!records.length) {
     return <div className="ngo-module-card ngo-module-empty"><strong>No {resourceLabel(resourceType)} records yet</strong><span>Create the first record to get started.</span></div>
   }
@@ -950,10 +1235,32 @@ function RecordList({ resourceType, records, canManage, onEdit, onReview }) {
             <p>{recordSummary(resourceType, record.details)}</p>
             <small>Updated {new Date(record.updatedAt).toLocaleString()}</small>
           </div>
-          {canManage && (
+          {(canManage || (resourceType === 'submissions' && record.status === 'returned' && record.canCorrect)) && (
             <div className="ngo-module-record-actions">
-              {resourceType === 'submissions' ? (
-                <button className="ngo-module-secondary" onClick={() => onReview(record)} type="button">Review</button>
+              {resourceType === 'forms' ? (
+                <>
+                  {record.status === 'draft' && (
+                    <>
+                      <button className="ngo-module-secondary" onClick={() => onEdit(record)} type="button">Edit draft</button>
+                      <button className="ngo-module-secondary" disabled={record.details.fields?.length === 0} onClick={() => onFormAction(record, 'publish')} type="button">Publish</button>
+                    </>
+                  )}
+                  {record.status === 'published' && (
+                    <button className="ngo-module-secondary" onClick={() => onFormAction(record, 'versions')} type="button">New version</button>
+                  )}
+                  {record.status !== 'archived' && (
+                    <>
+                      <button className="ngo-module-secondary" onClick={() => onAssignForm(record)} type="button">Assign</button>
+                      <button className="ngo-module-secondary" onClick={() => onFormAction(record, 'archive')} type="button">Archive</button>
+                    </>
+                  )}
+                </>
+              ) : resourceType === 'submissions' ? (
+                record.status === 'returned' && record.canCorrect
+                  ? <button className="ngo-module-secondary" onClick={() => onCorrection(record)} type="button">Correct</button>
+                  : canManage
+                    ? <button className="ngo-module-secondary" onClick={() => onReview(record)} type="button">Review</button>
+                    : null
               ) : (
                 <button className="ngo-module-secondary" onClick={() => onEdit(record)} type="button">Edit</button>
               )}

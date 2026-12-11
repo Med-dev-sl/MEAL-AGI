@@ -761,7 +761,7 @@ export function validateSubmissionReview(payload, currentDetails) {
   const status = readChoice(
     payload.status,
     'Review status',
-    ['submitted', 'needs_review', 'in_review', 'reviewed', 'approved', 'returned', 'rejected', 'flagged'],
+    ['accepted', 'submitted', 'needs_review', 'in_review', 'reviewed', 'approved', 'returned', 'rejected', 'flagged'],
     currentDetails.qualityStatus ?? 'needs_review',
   )
   const qualityNote = readText(

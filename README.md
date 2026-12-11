@@ -342,8 +342,13 @@ submit published forms and see their own submissions and feedback; the People
 directory, settings, audit history, and exports are owner-only. Organization
 records and routes are tenant-scoped to the signed-in contact's organization.
 
-The initial modules support online entry only (no offline sync); reports are
-counts and fixed CSV summaries rather than a configurable report builder.
+The web workspace collects submissions online. The Expo field app in
+`apps/field` supports email-code sign-in, assigned forms, encrypted local
+drafts for assignments explicitly enabled for offline use, and idempotent
+receipt-based sync. Offline caching is limited to standard-sensitivity forms.
+The field app requires an iOS or Android native development/production build
+with SQLCipher enabled; Expo Go is not supported. Reports are counts and fixed
+CSV summaries rather than a configurable report builder.
 People and partners are directory records, not account invitations. Logo
 changes and contact management remain with the platform administrator. The
 organization contact-email check remains an entry point; active workspace
@@ -366,8 +371,23 @@ assigned to projects. The interactive map and place search are deferred until
 an approved commercial or self-hosted OSM-derived provider is configured.
 Location data can be entered manually; no location query is sent to a third
 party. The status confirmation asks users to check for unsynchronized
-field-device data, but the application cannot inspect offline queues. It does
-not offer offline sync.
+field-device data; managers must verify field-app queues before closing a
+project.
+
+Run the mobile field app from its package directory:
+
+```sh
+cd apps/field
+npm install
+EXPO_PUBLIC_API_URL=https://meal-agi-api.onrender.com npm run ios
+```
+
+Use `npm run android` for Android. The first run builds the native app and
+requires the platform toolchain (Xcode for iOS, Android Studio/SDK for Android).
+`npm start` serves JavaScript to the installed development client. Do not use
+Expo Go: it does not include this app's SQLCipher-enabled SQLite build.
+Before release, apply database migration 023 and validate encrypted storage,
+offline capture, and sync receipts on physical iOS and Android devices.
 
 ## Deployment: Vercel frontend + Render API
 

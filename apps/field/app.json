@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "field",
-    "slug": "field",
+    "name": "MEAL AGI Field",
+    "slug": "meal-agi-field",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -22,7 +22,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-sqlite",
+      ["expo-sqlite", { "useSQLCipher": true }],
       "expo-secure-store"
     ]
   }

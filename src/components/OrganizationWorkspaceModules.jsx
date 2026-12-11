@@ -176,9 +176,11 @@ function WorkspaceModulePage({
   const [subtab, setSubtab] = useState(
     section === 'learning'
       ? 'learning_reviews'
-      : section === 'people' && !canManage
-        ? 'partners'
-        : 'people',
+      : section === 'forms'
+        ? 'forms'
+        : section === 'people' && !canManage
+          ? 'partners'
+          : 'people',
   )
   const [records, setRecords] = useState([])
   const [projects, setProjects] = useState([])
@@ -195,11 +197,7 @@ function WorkspaceModulePage({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const selectedResource =
-    section === 'learning'
-      ? subtab
-      : section === 'people'
-        ? subtab
-        : section
+    ['forms', 'learning', 'people'].includes(section) ? subtab : section
   const path = basePath(workspace.id)
   const canLoadIndicators = workspace.entitlements?.indicator_dashboards === true
 
@@ -216,11 +214,7 @@ function WorkspaceModulePage({
       try {
         if (['projects', 'forms', 'submissions', 'indicators', 'feedback', 'learning', 'people'].includes(section)) {
           const resourceType =
-            section === 'learning'
-              ? subtab
-              : section === 'people'
-                ? subtab
-                : section
+            ['forms', 'learning', 'people'].includes(section) ? subtab : section
           const result = await requestJson(`${path}/records/${resourceType}`)
           if (active) setRecords(result.records)
           if (
@@ -229,7 +223,7 @@ function WorkspaceModulePage({
             const projectResult = await requestJson(`${path}/records/projects`)
             if (active) setProjects(projectResult.records)
           }
-          if (section === 'forms' && canLoadIndicators) {
+          if (section === 'forms' && subtab === 'forms' && canLoadIndicators) {
             try {
               const indicatorResult = await requestJson(`${path}/records/indicators`)
               if (active) {
@@ -242,11 +236,11 @@ function WorkspaceModulePage({
                 setIndicatorError(indicatorLoadError.message)
               }
             }
-          } else if (section === 'forms' && active) {
+          } else if (section === 'forms' && subtab === 'forms' && active) {
             setIndicators([])
             setIndicatorError('')
           }
-          if (section === 'submissions') {
+          if (resourceType === 'submissions') {
             const formsResult = await requestJson(`${path}/my/assigned-forms`)
             if (active) setForms(formsResult.forms)
           }
@@ -532,14 +526,16 @@ function WorkspaceModulePage({
     )
   }
 
-  const tabs = section === 'people'
-    ? [
+  const tabs = section === 'forms'
+    ? [['forms', 'Forms'], ['submissions', 'Submissions & data quality']]
+    : section === 'people'
+      ? [
         ...(canManage ? [['people', 'People']] : []),
         ['partners', 'Partners'],
       ]
-    : section === 'learning'
-      ? [['learning_reviews', 'Learning reviews'], ['actions', 'Actions']]
-      : []
+      : section === 'learning'
+        ? [['learning_reviews', 'Learning reviews'], ['actions', 'Actions']]
+        : []
   const resourceType = selectedResource
   const recordsForCurrent = records
   const createAllowed =

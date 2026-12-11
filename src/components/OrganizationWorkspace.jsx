@@ -41,8 +41,7 @@ const statusLabels = {
 const workspaceNavigation = [
   ['overview', 'Overview', '◫'],
   ['projects', 'Projects', '▧'],
-  ['forms', 'Forms & collection', '▤'],
-  ['submissions', 'Submissions & quality', '✓'],
+  ['forms', 'Forms & data collection', '▤'],
   ['indicators', 'Indicators', '◷'],
   ['feedback', 'Feedback', '♡'],
   ['learning', 'Learning & actions', '↗'],

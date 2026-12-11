@@ -579,6 +579,6 @@ test('only the original collector can resubmit a valid correction after return',
     assert.deepEqual(result.record.details.answers, { households: 14 })
     assert.equal(result.record.details.qualityNote, null)
     assert.equal(result.record.details.correctionCount, 1)
-    assert.equal(historyWrites[0].values[3], 'corrected')
+    assert.match(historyWrites[0].sql, /'corrected'/)
   })
 })

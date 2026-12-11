@@ -290,6 +290,464 @@ async function withTransaction(handler) {
 
 router.use('/:organizationId', attachWorkspace)
 
+async function loadProjectForm(client, request, formId, { lock = false } = {}) {
+  const { rows } = await client.query(
+    `SELECT id::TEXT AS id, title, status, details
+     FROM organization_workspace_records
+     WHERE organization_id = $1 AND resource_type = 'forms' AND id = $2
+     ${lock ? 'FOR UPDATE' : ''}`,
+    [request.workspace.id, formId],
+  )
+  const form = rows[0]
+  if (!form) throw new WorkspaceRequestError('Form was not found.', 404)
+  if (form.details.projectId) {
+    await requireProjectAccess(client, request.workspace, form.details.projectId, {
+      write: lock,
+    })
+  } else if (!request.workspace.isManager && request.workspace.workspaceRole !== 'meal_admin') {
+    throw new WorkspaceRequestError('Project assignment permission is required for this form.', 403)
+  }
+  return form
+}
+
+function requireFormManager(request) {
+  if (
+    !request.workspace.isManager &&
+    request.workspace.workspaceRole !== 'meal_admin'
+  ) {
+    throw new WorkspaceRequestError('MEAL administrator permission is required for this form action.', 403)
+  }
+}
+
+router.get(
+  '/:organizationId/my/assigned-forms',
+  route(async (request, response) => {
+    await requireEntitlement(request, 'custom_form_builder')
+    const { rows } = await pool.query(
+      `SELECT assignment.id::TEXT AS "assignmentId",
+          assignment.project_id::TEXT AS "projectId",
+          project.title AS "projectTitle",
+          version.id::TEXT AS "formVersionId",
+          version.form_id::TEXT AS "formId",
+          version.version_number AS "versionNumber",
+          version.schema_json->>'title' AS title,
+          version.schema_json->'details' AS details,
+          assignment.available_from AS "availableFrom",
+          assignment.available_until AS "availableUntil",
+          assignment.offline_allowed AS "offlineAllowed",
+          assignment.allow_late_submissions AS "allowLateSubmissions",
+          assignment.review_required AS "reviewRequired"
+       FROM organization_workspace_form_assignments assignment
+       JOIN organization_workspace_form_versions version
+         ON version.organization_id = assignment.organization_id
+        AND version.id = assignment.form_version_id
+       JOIN organization_workspace_records project
+         ON project.organization_id = assignment.organization_id
+        AND project.id = assignment.project_id
+        AND project.resource_type = 'projects'
+       LEFT JOIN organization_workspace_project_memberships membership
+         ON membership.organization_id = assignment.organization_id
+        AND membership.project_id = assignment.project_id
+        AND membership.status = 'active'
+       LEFT JOIN organization_workspace_members member
+         ON member.organization_id = membership.organization_id
+        AND member.id = membership.member_id
+        AND member.user_id = $2 AND member.status = 'active'
+       WHERE assignment.organization_id = $1
+         AND assignment.status = 'active'
+         AND version.status = 'published'
+         AND project.status = 'active'
+         AND COALESCE(project.details->>'allowNewSubmissions', 'false') = 'true'
+         AND (
+           $3::BOOLEAN OR (
+             member.id IS NOT NULL AND
+             assignment.audience->'roles' ? membership.project_role
+           )
+         )
+         AND (assignment.available_from IS NULL OR assignment.available_from <= NOW())
+         AND (
+           assignment.available_until IS NULL
+           OR assignment.available_until >= NOW()
+           OR assignment.allow_late_submissions
+         )
+       ORDER BY project.title, title, version.version_number DESC`,
+      [
+        request.workspace.id,
+        request.workspace.userId,
+        request.workspace.isManager ||
+          request.workspace.workspaceRole === 'meal_admin',
+      ],
+    )
+    sendJson(response, 200, { forms: rows })
+  }),
+)
+
+router.get(
+  '/:organizationId/forms/:formId/versions',
+  route(async (request, response) => {
+    const { formId } = request.params
+    if (!uuidPattern.test(formId)) throw new WorkspaceRequestError('Form was not found.', 404)
+    const form = await loadProjectForm(pool, request, formId)
+    const { rows } = await pool.query(
+      `SELECT id::TEXT AS id, version_number AS "versionNumber",
+          schema_json AS schema, status, change_summary AS "changeSummary",
+          created_at AS "createdAt", published_at AS "publishedAt"
+       FROM organization_workspace_form_versions
+       WHERE organization_id = $1 AND form_id = $2
+       ORDER BY version_number DESC`,
+      [request.workspace.id, form.id],
+    )
+    sendJson(response, 200, { versions: rows })
+  }),
+)
+
+router.get(
+  '/:organizationId/forms/:formId/assignments',
+  route(async (request, response) => {
+    const { formId } = request.params
+    if (!uuidPattern.test(formId)) throw new WorkspaceRequestError('Form was not found.', 404)
+    const form = await loadProjectForm(pool, request, formId)
+    const { rows } = await pool.query(
+      `SELECT assignment.id::TEXT AS id,
+          assignment.project_id::TEXT AS "projectId",
+          project.title AS "projectTitle",
+          version.id::TEXT AS "formVersionId",
+          version.version_number AS "versionNumber",
+          assignment.audience->'roles' AS roles,
+          assignment.available_from AS "availableFrom",
+          assignment.available_until AS "availableUntil",
+          assignment.offline_allowed AS "offlineAllowed",
+          assignment.allow_late_submissions AS "allowLateSubmissions",
+          assignment.review_required AS "reviewRequired",
+          assignment.status
+       FROM organization_workspace_form_assignments assignment
+       JOIN organization_workspace_form_versions version
+         ON version.organization_id = assignment.organization_id
+        AND version.id = assignment.form_version_id
+       JOIN organization_workspace_records project
+         ON project.organization_id = assignment.organization_id
+        AND project.id = assignment.project_id
+       WHERE assignment.organization_id = $1 AND version.form_id = $2
+       ORDER BY assignment.created_at DESC, project.title`,
+      [request.workspace.id, form.id],
+    )
+    sendJson(response, 200, { assignments: rows })
+  }),
+)
+
+router.post(
+  '/:organizationId/forms/:formId/versions',
+  requireCsrf,
+  route(async (request, response) => {
+    const { formId } = request.params
+    if (!uuidPattern.test(formId)) throw new WorkspaceRequestError('Form was not found.', 404)
+    await requireEntitlement(request, 'custom_form_builder')
+    const summary = typeof request.body?.changeSummary === 'string'
+      ? request.body.changeSummary.trim()
+      : ''
+    if (summary.length > 500) throw new WorkspaceInputError('Change summary must be no more than 500 characters.')
+    const result = await withTransaction(async (client) => {
+      const form = await loadProjectForm(client, request, formId, { lock: true })
+      if (form.status !== 'published') {
+        throw new WorkspaceRequestError('Only a published form can start a new version.', 409)
+      }
+      const versionNumber = (form.details.schemaVersion ?? 1) + 1
+      const details = { ...form.details, schemaVersion: versionNumber }
+      await client.query(
+        `INSERT INTO organization_workspace_form_versions
+          (id, organization_id, form_id, version_number, schema_json,
+           status, change_summary, created_by)
+         VALUES ($1, $2, $3, $4, $5::JSONB, 'draft', $6, $7)`,
+        [
+          randomUUID(),
+          request.workspace.id,
+          formId,
+          versionNumber,
+          JSON.stringify({ title: form.title, details }),
+          summary || null,
+          request.workspace.userId,
+        ],
+      )
+      const { rows } = await client.query(
+        `UPDATE organization_workspace_records
+         SET status = 'draft', details = $3::JSONB, updated_by = $4, updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2 AND resource_type = 'forms'
+         RETURNING id::TEXT AS id, title, status, details, updated_at AS "updatedAt"`,
+        [request.workspace.id, formId, JSON.stringify(details), request.workspace.userId],
+      )
+      await writeAudit(
+        client,
+        request,
+        'form.version.created',
+        'forms',
+        formId,
+        `Draft version ${versionNumber} created.`,
+      )
+      return rows[0]
+    })
+    sendJson(response, 201, { form: result })
+  }),
+)
+
+router.post(
+  '/:organizationId/forms/:formId/publish',
+  requireCsrf,
+  route(async (request, response) => {
+    const { formId } = request.params
+    if (!uuidPattern.test(formId)) throw new WorkspaceRequestError('Form was not found.', 404)
+    await requireEntitlement(request, 'custom_form_builder')
+    const result = await withTransaction(async (client) => {
+      const form = await loadProjectForm(client, request, formId, { lock: true })
+      if (form.status !== 'draft') {
+        throw new WorkspaceRequestError('Only a draft form version can be published.', 409)
+      }
+      const normalized = validateWorkspaceRecord('forms', {
+        title: form.title,
+        status: 'draft',
+        details: form.details,
+      }, {
+        currentTitle: form.title,
+        currentStatus: form.status,
+        currentDetails: form.details,
+      })
+      if (!normalized.details.projectId) {
+        throw new WorkspaceInputError('Link the form to a project before publishing it.')
+      }
+      await assertReference(
+        client,
+        request.workspace.id,
+        'projects',
+        normalized.details.projectId,
+        'Project',
+      )
+      const versionNumber = normalized.details.schemaVersion ?? 1
+      const version = await client.query(
+        `UPDATE organization_workspace_form_versions
+         SET schema_json = $4::JSONB, status = 'published',
+             published_by = $5, published_at = NOW()
+         WHERE organization_id = $1 AND form_id = $2
+           AND version_number = $3 AND status = 'draft'
+         RETURNING id`,
+        [
+          request.workspace.id,
+          formId,
+          versionNumber,
+          JSON.stringify({ title: normalized.title, details: normalized.details }),
+          request.workspace.userId,
+        ],
+      )
+      if (!version.rows[0]) {
+        throw new WorkspaceRequestError('The current draft version was not found. Reload and try again.', 409)
+      }
+      const { rows } = await client.query(
+        `UPDATE organization_workspace_records
+         SET status = 'published', details = $3::JSONB,
+             updated_by = $4, updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2 AND resource_type = 'forms'
+         RETURNING id::TEXT AS id, title, status, details, updated_at AS "updatedAt"`,
+        [
+          request.workspace.id,
+          formId,
+          JSON.stringify(normalized.details),
+          request.workspace.userId,
+        ],
+      )
+      await writeAudit(
+        client,
+        request,
+        'form.published',
+        'forms',
+        formId,
+        `Form version ${versionNumber} published.`,
+      )
+      return rows[0]
+    })
+    sendJson(response, 200, { form: result })
+  }),
+)
+
+router.post(
+  '/:organizationId/forms/:formId/archive',
+  requireCsrf,
+  route(async (request, response) => {
+    const { formId } = request.params
+    if (!uuidPattern.test(formId)) throw new WorkspaceRequestError('Form was not found.', 404)
+    await requireEntitlement(request, 'custom_form_builder')
+    await withTransaction(async (client) => {
+      const form = await loadProjectForm(client, request, formId, { lock: true })
+      requireFormManager(request)
+      if (form.status === 'archived') {
+        throw new WorkspaceRequestError('Form is already archived.', 409)
+      }
+      await client.query(
+        `UPDATE organization_workspace_form_versions
+         SET status = 'retired'
+         WHERE organization_id = $1 AND form_id = $2 AND status = 'published'`,
+        [request.workspace.id, formId],
+      )
+      await client.query(
+        `UPDATE organization_workspace_form_assignments
+         SET status = 'revoked', updated_at = NOW()
+         WHERE organization_id = $1 AND form_version_id IN (
+           SELECT id FROM organization_workspace_form_versions
+           WHERE organization_id = $1 AND form_id = $2
+         ) AND status = 'active'`,
+        [request.workspace.id, formId],
+      )
+      await client.query(
+        `UPDATE organization_workspace_records
+         SET status = 'archived', updated_by = $3, updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2 AND resource_type = 'forms'`,
+        [request.workspace.id, formId, request.workspace.userId],
+      )
+      await writeAudit(client, request, 'form.archived', 'forms', formId, 'Form archived.')
+    })
+    sendJson(response, 200, { id: formId, status: 'archived' })
+  }),
+)
+
+router.post(
+  '/:organizationId/forms/:formId/assignments',
+  requireCsrf,
+  route(async (request, response) => {
+    const { formId } = request.params
+    const body = request.body ?? {}
+    if (!uuidPattern.test(formId) || !uuidPattern.test(body.projectId ?? '')) {
+      throw new WorkspaceInputError('Choose a valid form and project.')
+    }
+    await requireEntitlement(request, 'custom_form_builder')
+    const roles = ['project_manager', 'meal_admin', 'field_officer', 'reviewer']
+    if (
+      typeof body.formVersionId !== 'string' ||
+      !uuidPattern.test(body.formVersionId) ||
+      !Array.isArray(body.roles) ||
+      !body.roles.length ||
+      body.roles.some((role) => !roles.includes(role)) ||
+      new Set(body.roles).size !== body.roles.length ||
+      ['offlineAllowed', 'allowLateSubmissions', 'reviewRequired'].some(
+        (key) => body[key] !== undefined && typeof body[key] !== 'boolean',
+      )
+    ) {
+      throw new WorkspaceInputError('Form assignment settings are invalid.')
+    }
+    const from = body.availableFrom ? new Date(body.availableFrom) : null
+    const until = body.availableUntil ? new Date(body.availableUntil) : null
+    if (
+      (from && Number.isNaN(from.getTime())) ||
+      (until && Number.isNaN(until.getTime())) ||
+      (from && until && until <= from)
+    ) {
+      throw new WorkspaceInputError('The form availability window is invalid.')
+    }
+    const assignment = await withTransaction(async (client) => {
+      const form = await loadProjectForm(client, request, formId)
+      const { rows: versions } = await client.query(
+        `SELECT schema_json
+         FROM organization_workspace_form_versions
+         WHERE organization_id = $1 AND form_id = $2 AND id = $3
+           AND status = 'published'`,
+        [request.workspace.id, formId, body.formVersionId],
+      )
+      if (!versions[0]) {
+        throw new WorkspaceInputError('Choose a published form version.')
+      }
+      const schemaFields = versions[0].schema_json.details?.fields ?? []
+      if (
+        versions[0].schema_json.details?.projectId &&
+        versions[0].schema_json.details.projectId !== body.projectId
+      ) {
+        throw new WorkspaceInputError('The assignment project must match the form project.')
+      }
+      if (
+        body.offlineAllowed === true &&
+        schemaFields.some((field) => field.sensitivity !== 'standard')
+      ) {
+        throw new WorkspaceInputError('Forms containing non-standard sensitivity fields cannot be cached offline.')
+      }
+      await requireProjectAccess(client, request.workspace, body.projectId, { write: true })
+      const { rows } = await client.query(
+        `INSERT INTO organization_workspace_form_assignments
+          (id, organization_id, form_version_id, project_id, audience,
+           available_from, available_until, offline_allowed,
+           allow_late_submissions, review_required, created_by)
+         SELECT $1, $2, $3, project.id, $5::JSONB, $6, $7, $8, $9, $10, $11
+         FROM organization_workspace_records project
+         WHERE project.organization_id = $2 AND project.id = $4
+           AND project.resource_type = 'projects'
+           AND project.status = 'active'
+           AND COALESCE(project.details->>'allowNewSubmissions', 'false') = 'true'
+         RETURNING id::TEXT AS id, project_id::TEXT AS "projectId",
+           form_version_id::TEXT AS "formVersionId", audience,
+           available_from AS "availableFrom", available_until AS "availableUntil",
+           offline_allowed AS "offlineAllowed",
+           allow_late_submissions AS "allowLateSubmissions",
+           review_required AS "reviewRequired"`,
+        [
+          randomUUID(),
+          request.workspace.id,
+          body.formVersionId,
+          body.projectId,
+          JSON.stringify({ roles: body.roles }),
+          from,
+          until,
+          body.offlineAllowed === true,
+          body.allowLateSubmissions === true,
+          body.reviewRequired !== false,
+          request.workspace.userId,
+        ],
+      )
+      if (!rows[0]) {
+        throw new WorkspaceRequestError('Form assignment requires an active project in this organization.', 409)
+      }
+      await writeAudit(
+        client,
+        request,
+        'form.assignment.created',
+        'forms',
+        formId,
+        `Form assigned to project ${body.projectId}.`,
+      )
+      return { form, assignment: rows[0] }
+    })
+    sendJson(response, 201, { assignment: assignment.assignment })
+  }),
+)
+
+router.delete(
+  '/:organizationId/forms/:formId/assignments/:assignmentId',
+  requireCsrf,
+  route(async (request, response) => {
+    const { formId, assignmentId } = request.params
+    if (!uuidPattern.test(formId) || !uuidPattern.test(assignmentId)) {
+      throw new WorkspaceRequestError('Form assignment was not found.', 404)
+    }
+    await requireEntitlement(request, 'custom_form_builder')
+    await withTransaction(async (client) => {
+      const form = await loadProjectForm(client, request, formId)
+      requireFormManager(request)
+      const { rowCount } = await client.query(
+        `UPDATE organization_workspace_form_assignments
+         SET status = 'revoked', updated_at = NOW()
+         WHERE organization_id = $1 AND form_version_id IN (
+           SELECT id FROM organization_workspace_form_versions
+           WHERE organization_id = $1 AND form_id = $2
+         ) AND id = $3 AND status = 'active'`,
+        [request.workspace.id, form.id, assignmentId],
+      )
+      if (!rowCount) throw new WorkspaceRequestError('Form assignment was not found.', 404)
+      await writeAudit(
+        client,
+        request,
+        'form.assignment.revoked',
+        'forms',
+        formId,
+        'Form assignment revoked.',
+      )
+    })
+    sendJson(response, 200, { id: assignmentId, status: 'revoked' })
+  }),
+)
+
 router.get(
   '/:organizationId/members',
   route(async (request, response) => {
@@ -1544,7 +2002,7 @@ router.get(
     if (
       !request.workspace.isManager &&
       request.workspace.workspaceRole !== 'meal_admin' &&
-      ['forms', 'indicators', 'learning_reviews', 'actions', 'submissions', 'feedback'].includes(resourceType)
+      ['forms', 'indicators', 'learning_reviews', 'actions', 'feedback'].includes(resourceType)
     ) {
       if (['forms', 'indicators', 'learning_reviews', 'actions'].includes(resourceType)) {
         values.push(request.workspace.userId)
@@ -1573,6 +2031,13 @@ router.get(
           )
         )`
       }
+    }
+    if (
+      resourceType === 'forms' &&
+      !request.workspace.isManager &&
+      request.workspace.workspaceRole !== 'meal_admin'
+    ) {
+      ownershipFilter += " AND status = 'published'"
     }
     if (
       resourceType === 'projects' &&
@@ -1628,60 +2093,174 @@ router.post(
       await requireEntitlement(request, entitlementsByResource[resourceType])
     }
 
+    let replayedSubmission = false
     const record = await withTransaction(async (client) => {
+      const id = randomUUID()
       let normalized
       let projectManagerMemberId = null
+      let formVersionId = null
+      let clientSubmissionId = null
+      let reportingPeriod = null
       if (resourceType === 'submissions') {
-        const formId = request.body?.formId
-        if (typeof formId !== 'string' || !uuidPattern.test(formId)) {
-          throw new WorkspaceInputError('Select a published form for this submission.')
+        const assignmentId = request.body?.assignmentId
+        clientSubmissionId = request.body?.clientSubmissionId
+        if (
+          typeof assignmentId !== 'string' ||
+          !uuidPattern.test(assignmentId) ||
+          typeof clientSubmissionId !== 'string' ||
+          !uuidPattern.test(clientSubmissionId)
+        ) {
+          throw new WorkspaceInputError('Choose an assigned form and provide a valid submission ID.')
         }
-        const formResult = await client.query(
-          `SELECT title, details FROM organization_workspace_records
-           WHERE organization_id = $1 AND resource_type = 'forms'
-             AND id = $2 AND status = 'published'`,
-          [request.workspace.id, formId],
+        const { rows: priorSubmissions } = await client.query(
+          `SELECT id::TEXT AS id, title, status, details,
+              (created_by = $3) AS "isCreator", form_version_id::TEXT AS "formVersionId",
+              client_submission_id::TEXT AS "clientSubmissionId",
+              reporting_period AS "reportingPeriod",
+              created_at AS "createdAt", updated_at AS "updatedAt"
+           FROM organization_workspace_records
+           WHERE organization_id = $1 AND resource_type = 'submissions'
+             AND client_submission_id = $2`,
+          [request.workspace.id, clientSubmissionId, request.workspace.userId],
         )
-        const form = formResult.rows[0]
-        if (!form) {
-          throw new WorkspaceInputError('Select a published form in this workspace.')
+        if (priorSubmissions[0]) {
+          if (!priorSubmissions[0].isCreator) {
+            throw new WorkspaceRequestError('This submission ID has already been used.', 409)
+          }
+          replayedSubmission = true
+          const priorSubmission = { ...priorSubmissions[0] }
+          delete priorSubmission.isCreator
+          return priorSubmission
+        }
+
+        const { rows: assignmentRows } = await client.query(
+          `SELECT assignment.project_id::TEXT AS "projectId",
+              assignment.audience->'roles' AS roles,
+              assignment.available_from AS "availableFrom",
+              assignment.available_until AS "availableUntil",
+              assignment.offline_allowed AS "offlineAllowed",
+              assignment.allow_late_submissions AS "allowLateSubmissions",
+              assignment.review_required AS "reviewRequired",
+              version.id::TEXT AS "formVersionId",
+              version.form_id::TEXT AS "formId",
+              version.version_number AS "versionNumber",
+              version.schema_json->>'title' AS "formTitle",
+              version.schema_json->'details' AS form,
+              project.status AS "projectStatus",
+              project.details->>'allowNewSubmissions' AS "allowNewSubmissions"
+           FROM organization_workspace_form_assignments assignment
+           JOIN organization_workspace_form_versions version
+             ON version.organization_id = assignment.organization_id
+            AND version.id = assignment.form_version_id
+           JOIN organization_workspace_records project
+             ON project.organization_id = assignment.organization_id
+            AND project.id = assignment.project_id
+            AND project.resource_type = 'projects'
+           WHERE assignment.organization_id = $1 AND assignment.id = $2
+             AND assignment.status = 'active' AND version.status = 'published'`,
+          [request.workspace.id, assignmentId],
+        )
+        const assignment = assignmentRows[0]
+        if (!assignment) {
+          throw new WorkspaceRequestError('This form assignment is no longer available. Keep the local record and ask a reviewer for help.', 409)
+        }
+        if (
+          request.body?.offline !== undefined &&
+          typeof request.body.offline !== 'boolean'
+        ) {
+          throw new WorkspaceInputError('Submission source is invalid.')
+        }
+        if (request.body?.offline === true && !assignment.offlineAllowed) {
+          throw new WorkspaceRequestError('Offline collection is not enabled for this assignment.', 409)
+        }
+        if (
+          request.body?.formId &&
+          request.body.formId !== assignment.formId
+        ) {
+          throw new WorkspaceInputError('The selected form does not match this assignment.')
+        }
+        const { rows: membershipRows } = await client.query(
+          `SELECT membership.project_role AS "projectRole"
+           FROM organization_workspace_project_memberships membership
+           JOIN organization_workspace_members member
+             ON member.organization_id = membership.organization_id
+            AND member.id = membership.member_id
+           WHERE membership.organization_id = $1 AND membership.project_id = $2
+             AND member.user_id = $3 AND membership.status = 'active'
+             AND member.status = 'active'
+           LIMIT 1`,
+          [
+            request.workspace.id,
+            assignment.projectId,
+            request.workspace.userId,
+          ],
+        )
+        const projectRole = membershipRows[0]?.projectRole
+        const canSubmitAsManager =
+          request.workspace.isManager ||
+          request.workspace.workspaceRole === 'meal_admin'
+        if (
+          !canSubmitAsManager &&
+          (!projectRole ||
+            !['field_officer', 'project_manager', 'meal_admin'].includes(projectRole) ||
+            !assignment.roles?.includes(projectRole))
+        ) {
+          throw new WorkspaceRequestError('This project assignment does not allow you to collect this form.', 403)
+        }
+        const now = Date.now()
+        if (
+          (assignment.availableFrom && new Date(assignment.availableFrom).getTime() > now) ||
+          (assignment.availableUntil &&
+            new Date(assignment.availableUntil).getTime() < now &&
+            !assignment.allowLateSubmissions)
+        ) {
+          throw new WorkspaceRequestError('This form is outside its assigned collection window.', 409)
+        }
+        if (
+          assignment.projectStatus !== 'active' ||
+          assignment.allowNewSubmissions !== 'true'
+        ) {
+          throw new WorkspaceRequestError('This project is not accepting new submissions.', 409)
+        }
+        const { rows: projectRows } = await client.query(
+          `SELECT id FROM organization_workspace_records
+           WHERE organization_id = $1 AND id = $2 AND resource_type = 'projects'`,
+          [request.workspace.id, assignment.projectId],
+        )
+        if (!projectRows[0]) {
+          throw new WorkspaceRequestError('Project assignment was not found.', 404)
+        }
+        await requireProjectAccess(client, request.workspace, assignment.projectId)
+        const formId = request.body?.formId ?? assignment.formId
+        if (!formId || !uuidPattern.test(formId)) {
+          throw new WorkspaceRequestError('Published form version is invalid.', 409)
+        }
+        formVersionId = assignment.formVersionId
+        reportingPeriod = typeof request.body?.reportingPeriod === 'string'
+          ? request.body.reportingPeriod.trim()
+          : null
+        if (reportingPeriod && reportingPeriod.length > 40) {
+          throw new WorkspaceInputError('Reporting period must be no more than 40 characters.')
         }
         const answers = validateSubmissionAnswers(
-          form.details.fields,
+          assignment.form.fields,
           request.body.answers,
         )
-        const projectId = form.details.projectId ?? null
-        if (projectId) {
-          const projectResult = await client.query(
-            `SELECT status, details->>'allowNewSubmissions' AS "allowNewSubmissions"
-             FROM organization_workspace_records
-             WHERE organization_id = $1 AND id = $2 AND resource_type = 'projects'`,
-            [request.workspace.id, projectId],
-          )
-          const project = projectResult.rows[0]
-          if (!project) {
-            throw new WorkspaceInputError('The selected form is linked to a missing project.')
-          }
-          if (
-            !['active', 'on_hold', 'completed'].includes(project.status) ||
-            project.allowNewSubmissions !== 'true'
-          ) {
-            throw new WorkspaceRequestError('This project is not accepting new submissions.', 409)
-          }
-          await requireProjectAccess(client, request.workspace, projectId)
-        }
         normalized = {
-          title: `${form.title} submission`,
-          status: 'needs_review',
+          title: `${assignment.formTitle} submission`,
+          status: assignment.reviewRequired ? 'submitted' : 'accepted',
           details: {
             formId,
-            formTitle: form.title,
-            formVersion: form.details.schemaVersion ?? 1,
-            fieldSnapshot: form.details.fields,
+            assignmentId,
+            formTitle: assignment.formTitle,
+            formVersion: assignment.versionNumber,
+            fieldSnapshot: assignment.form.fields,
             answers,
-            qualityStatus: 'needs_review',
+            qualityStatus: assignment.reviewRequired ? 'submitted' : 'accepted',
             qualityNote: null,
-            projectId,
+            projectId: assignment.projectId,
+            reportingPeriod,
+            collectionMode: request.body?.offline === true ? 'offline' : 'online',
           },
         }
       } else {
@@ -1698,6 +2277,9 @@ router.post(
         } else {
           normalized = validateWorkspaceRecord(resourceType, request.body)
         }
+      }
+      if (resourceType === 'forms' && normalized.status !== 'draft') {
+        throw new WorkspaceInputError('New forms must be saved as drafts and published separately.')
       }
       if (resourceType === 'projects') {
         if (normalized.status !== 'draft') {
@@ -1763,14 +2345,36 @@ router.post(
           normalized.details.projectId,
         )
       }
-      const id = randomUUID()
+      if (resourceType === 'forms') {
+        await client.query(
+          `INSERT INTO organization_workspace_form_versions
+            (id, organization_id, form_id, version_number, schema_json,
+             status, created_by)
+           VALUES ($1, $2, $3, $4, $5::JSONB, 'draft', $6)`,
+          [
+            randomUUID(),
+            request.workspace.id,
+            id,
+            normalized.details.schemaVersion ?? 1,
+            JSON.stringify({ title: normalized.title, details: normalized.details }),
+            request.workspace.userId,
+          ],
+        )
+      }
       const { rows } = await client.query(
         `INSERT INTO organization_workspace_records
           (id, organization_id, resource_type, title, status, details,
-           created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6::JSONB, $7, $7)
+           created_by, updated_by, form_version_id, client_submission_id,
+           reporting_period)
+         VALUES ($1, $2, $3, $4, $5, $6::JSONB, $7, $7, $8, $9, $10)
+          ON CONFLICT (organization_id, client_submission_id)
+            WHERE resource_type = 'submissions' AND client_submission_id IS NOT NULL
+          DO NOTHING
          RETURNING id::TEXT AS id, resource_type AS "resourceType", title,
-           status, details, created_at AS "createdAt", updated_at AS "updatedAt"`,
+            status, details, form_version_id::TEXT AS "formVersionId",
+            client_submission_id::TEXT AS "clientSubmissionId",
+            reporting_period AS "reportingPeriod",
+            created_at AS "createdAt", updated_at AS "updatedAt"`,
         [
           id,
           request.workspace.id,
@@ -1779,8 +2383,32 @@ router.post(
           normalized.status,
           JSON.stringify(normalized.details),
           request.workspace.userId,
+          formVersionId,
+          clientSubmissionId,
+          reportingPeriod,
         ],
       )
+      if (!rows[0] && clientSubmissionId) {
+        const { rows: duplicateRows } = await client.query(
+          `SELECT id::TEXT AS id, resource_type AS "resourceType", title,
+              status, details, (created_by = $3) AS "isCreator",
+              form_version_id::TEXT AS "formVersionId",
+              client_submission_id::TEXT AS "clientSubmissionId",
+              reporting_period AS "reportingPeriod",
+              created_at AS "createdAt", updated_at AS "updatedAt"
+           FROM organization_workspace_records
+           WHERE organization_id = $1 AND resource_type = 'submissions'
+             AND client_submission_id = $2`,
+          [request.workspace.id, clientSubmissionId, request.workspace.userId],
+        )
+        if (!duplicateRows[0]?.isCreator) {
+          throw new WorkspaceRequestError('This submission ID has already been used.', 409)
+        }
+        replayedSubmission = true
+        const duplicate = { ...duplicateRows[0] }
+        delete duplicate.isCreator
+        return duplicate
+      }
       if (resourceType === 'projects') {
         await insertProjectLocations(
           client,
@@ -1812,7 +2440,7 @@ router.post(
       )
       return rows[0]
     })
-    sendJson(response, 201, { record })
+    sendJson(response, replayedSubmission ? 200 : 201, { record })
   }),
 )
 
@@ -1849,6 +2477,9 @@ router.patch(
         ['completed', 'cancelled', 'archived'].includes(current.status)
       ) {
         throw new WorkspaceRequestError('This project is read-only. Reopen or restore it before making changes.', 409)
+      }
+      if (resourceType === 'forms' && current.status !== 'draft') {
+        throw new WorkspaceRequestError('Published forms are immutable. Create a new draft version to make changes.', 409)
       }
       if (['forms', 'indicators', 'learning_reviews', 'actions'].includes(resourceType)) {
         await requireProjectRecordWrite(
@@ -1889,6 +2520,9 @@ router.patch(
           currentDetails: current.details,
         })
       }
+      if (resourceType === 'forms' && normalized.status !== 'draft') {
+        throw new WorkspaceInputError('Use the form publish or archive workflow to change form status.')
+      }
       if (resourceType === 'projects') {
         if (normalized.status !== current.status) {
           throw new WorkspaceInputError('Use the project status workflow to change a project lifecycle status.')
@@ -1923,13 +2557,23 @@ router.patch(
         normalized.details.reviewId,
         'Learning review',
       )
-      if (
-        resourceType === 'forms' &&
-        JSON.stringify(normalized.details.fields) !==
-          JSON.stringify(current.details.fields)
-      ) {
-        normalized.details.schemaVersion = (current.details.schemaVersion ?? 1) + 1
-        normalized.status = 'draft'
+      if (resourceType === 'forms') {
+        normalized.details.schemaVersion = current.details.schemaVersion ?? 1
+        const { rowCount } = await client.query(
+          `UPDATE organization_workspace_form_versions
+           SET schema_json = $4::JSONB
+           WHERE organization_id = $1 AND form_id = $2
+             AND version_number = $3 AND status = 'draft'`,
+          [
+            request.workspace.id,
+            recordId,
+            normalized.details.schemaVersion,
+            JSON.stringify({ title: normalized.title, details: normalized.details }),
+          ],
+        )
+        if (!rowCount) {
+          throw new WorkspaceRequestError('Draft form version was not found. Reload and try again.', 409)
+        }
       }
       const { rows } = await client.query(
         `UPDATE organization_workspace_records
@@ -1948,6 +2592,23 @@ router.patch(
           request.workspace.userId,
         ],
       )
+      if (
+        resourceType === 'submissions' &&
+        ['approved', 'returned', 'rejected', 'flagged'].includes(normalized.status)
+      ) {
+        await client.query(
+          `INSERT INTO organization_workspace_submission_reviews
+            (organization_id, submission_id, reviewer_id, decision, reason)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [
+            request.workspace.id,
+            recordId,
+            request.workspace.userId,
+            normalized.status,
+            normalized.details.qualityNote || null,
+          ],
+        )
+      }
       if (resourceType === 'projects') {
         await client.query(
           `UPDATE organization_workspace_project_locations

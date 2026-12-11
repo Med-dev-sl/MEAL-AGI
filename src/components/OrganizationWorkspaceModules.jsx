@@ -222,8 +222,8 @@ function WorkspaceModulePage({
             if (active) setProjects(projectResult.records)
           }
           if (section === 'submissions') {
-            const formsResult = await requestJson(`${path}/records/forms`)
-            if (active) setForms(formsResult.records.filter((record) => record.status === 'published'))
+            const formsResult = await requestJson(`${path}/my/assigned-forms`)
+            if (active) setForms(formsResult.forms)
           }
           if (section === 'learning' && subtab === 'actions') {
             const reviewResult = await requestJson(`${path}/records/learning_reviews`)
@@ -771,10 +771,12 @@ function FormQuestions({ fields, onChange, onFieldChange }) {
 }
 
 function SubmissionCapture({ forms, saving, onCancel, onSave }) {
-  const [formId, setFormId] = useState(forms[0]?.id ?? '')
+  const [assignmentId, setAssignmentId] = useState(forms[0]?.assignmentId ?? '')
   const [answers, setAnswers] = useState({})
-  const activeFormId = formId || forms[0]?.id || ''
-  const form = forms.find((item) => item.id === activeFormId)
+  const [reportingPeriod, setReportingPeriod] = useState('')
+  const [clientSubmissionId, setClientSubmissionId] = useState(() => globalThis.crypto.randomUUID())
+  const activeAssignmentId = assignmentId || forms[0]?.assignmentId || ''
+  const form = forms.find((item) => item.assignmentId === activeAssignmentId)
 
   function setAnswer(key, value) {
     setAnswers((current) => ({ ...current, [key]: value }))
@@ -782,7 +784,15 @@ function SubmissionCapture({ forms, saving, onCancel, onSave }) {
 
   function submit(event) {
     event.preventDefault()
-    onSave({ formId, answers })
+    onSave({
+      assignmentId,
+      formId: form.formId,
+      clientSubmissionId,
+      reportingPeriod,
+      answers,
+    }).then((record) => {
+      if (record) setClientSubmissionId(globalThis.crypto.randomUUID())
+    })
   }
 
   if (!forms.length) {
@@ -797,12 +807,13 @@ function SubmissionCapture({ forms, saving, onCancel, onSave }) {
   return (
     <form className="ngo-module-card ngo-module-form" onSubmit={submit}>
       <h2>New submission</h2>
-      <label>Published form
-        <select onChange={(event) => { setFormId(event.target.value); setAnswers({}) }} required value={activeFormId}>
-          {forms.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+      <label>Assigned form
+        <select onChange={(event) => { setAssignmentId(event.target.value); setAnswers({}) }} required value={activeAssignmentId}>
+          {forms.map((item) => <option key={item.assignmentId} value={item.assignmentId}>{item.title} — {item.projectTitle}</option>)}
         </select>
       </label>
-      {form?.details.fields.map((field) => (
+      <label>Reporting period<input maxLength="40" onChange={(event) => setReportingPeriod(event.target.value)} placeholder="e.g. 2025-Q1" value={reportingPeriod} /></label>
+      {form?.details.fields?.map((field) => (
         <SubmissionField field={field} key={field.key} onChange={setAnswer} value={answers[field.key]} />
       ))}
       <div className="ngo-module-toolbar">
@@ -814,10 +825,32 @@ function SubmissionCapture({ forms, saving, onCancel, onSave }) {
 }
 
 function SubmissionField({ field, value, onChange }) {
+  if (field.type === 'multiple_select') {
+    return (
+      <fieldset className="ngo-module-fieldset">
+        <legend>{field.label}{field.required ? ' *' : ''}</legend>
+        {field.options.map((option) => (
+          <label key={option}>
+            <input
+              checked={(value ?? []).includes(option)}
+              onChange={(event) => onChange(
+                field.key,
+                event.target.checked
+                  ? [...(value ?? []), option]
+                  : (value ?? []).filter((item) => item !== option),
+              )}
+              type="checkbox"
+            />
+            {option}
+          </label>
+        ))}
+      </fieldset>
+    )
+  }
   if (field.type === 'long_text') {
     return <label>{field.label}<textarea onChange={(event) => onChange(field.key, event.target.value)} required={field.required} rows="4" value={value ?? ''} /></label>
   }
-  if (field.type === 'single_select') {
+  if (['single_select', 'select_list'].includes(field.type)) {
     return (
       <label>{field.label}
         <select onChange={(event) => onChange(field.key, event.target.value)} required={field.required} value={value ?? ''}>
@@ -839,9 +872,25 @@ function SubmissionField({ field, value, onChange }) {
   return (
     <label>{field.label}
       <input
-        onChange={(event) => onChange(field.key, field.type === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)}
+        max={field.validation?.max}
+        maxLength={field.validation?.maxLength}
+        min={field.validation?.min}
+        minLength={field.validation?.minLength}
+        onChange={(event) => onChange(
+          field.key,
+          ['number', 'integer', 'decimal', 'rating', 'indicator_value'].includes(field.type) &&
+            event.target.value !== ''
+            ? Number(event.target.value)
+            : event.target.value,
+        )}
         required={field.required}
-        type={field.type === 'short_text' ? 'text' : field.type}
+        type={
+          field.type === 'date'
+            ? 'date'
+            : ['number', 'integer', 'decimal', 'rating', 'indicator_value'].includes(field.type)
+              ? 'number'
+              : 'text'
+        }
         value={value ?? ''}
       />
     </label>
@@ -849,7 +898,7 @@ function SubmissionField({ field, value, onChange }) {
 }
 
 function SubmissionReview({ record, saving, onCancel, onSave }) {
-  const [status, setStatus] = useState(record.status)
+  const [status, setStatus] = useState(record.details.qualityStatus ?? record.status)
   const [qualityNote, setQualityNote] = useState(record.details.qualityNote ?? '')
   return (
     <form className="ngo-module-card ngo-module-form" onSubmit={(event) => {
@@ -868,8 +917,11 @@ function SubmissionReview({ record, saving, onCancel, onSave }) {
       </dl>
       <label>Data quality status
         <select onChange={(event) => setStatus(event.target.value)} value={status}>
-          <option value="needs_review">Needs review</option>
-          <option value="reviewed">Reviewed</option>
+          <option value="submitted">Submitted</option>
+          <option value="in_review">In review</option>
+          <option value="approved">Approved</option>
+          <option value="returned">Return for correction</option>
+          <option value="rejected">Rejected</option>
           <option value="flagged">Flagged</option>
         </select>
       </label>

@@ -4,10 +4,16 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/
 const fieldTypes = new Set([
   'short_text',
   'long_text',
+  'integer',
+  'decimal',
   'number',
   'date',
   'single_select',
+  'multiple_select',
   'yes_no',
+  'rating',
+  'select_list',
+  'indicator_value',
 ])
 
 export class WorkspaceInputError extends Error {}
@@ -155,15 +161,58 @@ function readChoice(value, label, choices, fallback) {
   return choice
 }
 
-function validateFormFields(value, fallback = []) {
+function validateFormSections(value) {
+  const sections = value ?? []
+  if (!Array.isArray(sections) || sections.length > 30) {
+    throw new WorkspaceInputError('A form may have no more than 30 sections.')
+  }
+  const ids = new Set()
+  return sections.map((section, index) => {
+    if (
+      !isObject(section) ||
+      Object.keys(section).some((key) => !['id', 'title', 'instructions'].includes(key))
+    ) {
+      throw new WorkspaceInputError(`Form section ${index + 1} is invalid.`)
+    }
+    const id = readText(section.id, `Form section ${index + 1} identifier`, 40, { required: true })
+    if (!/^[a-z][a-z0-9_-]{0,39}$/.test(id) || ids.has(id)) {
+      throw new WorkspaceInputError(`Form section ${index + 1} identifier must be unique and use lowercase letters, numbers, dashes, or underscores.`)
+    }
+    ids.add(id)
+    return {
+      id,
+      title: readText(section.title, `Form section ${index + 1} title`, 120, { required: true }),
+      instructions: readText(section.instructions, `Form section ${index + 1} instructions`, 500),
+    }
+  })
+}
+
+function validateFormFields(value, fallback = [], sections = []) {
   const fields = value ?? fallback
   if (!Array.isArray(fields) || fields.length < 1 || fields.length > 100) {
     throw new WorkspaceInputError('A form must have between 1 and 100 questions.')
   }
   const keys = new Set()
+  const sectionIds = new Set(sections.map((section) => section.id))
   return fields.map((field, index) => {
     if (!isObject(field)) {
       throw new WorkspaceInputError(`Question ${index + 1} is invalid.`)
+    }
+    const allowedKeys = new Set([
+      'key',
+      'label',
+      'helpText',
+      'type',
+      'required',
+      'options',
+      'sensitivity',
+      'validation',
+      'unit',
+      'sectionId',
+      'indicatorId',
+    ])
+    if (Object.keys(field).some((key) => !allowedKeys.has(key))) {
+      throw new WorkspaceInputError(`Question ${index + 1} contains an unsupported field.`)
     }
     const key = readText(field.key, `Question ${index + 1} key`, 40, { required: true })
     const label = readText(field.label, `Question ${index + 1}`, 120, { required: true })
@@ -176,22 +225,100 @@ function validateFormFields(value, fallback = []) {
       throw new WorkspaceInputError(`Question ${index + 1} must specify whether it is required.`)
     }
     const options = field.options ?? []
+    const choiceQuestion = ['single_select', 'multiple_select', 'select_list'].includes(type)
     if (
-      (type === 'single_select' &&
+      (choiceQuestion &&
         (!Array.isArray(options) ||
           options.length < 1 ||
           options.length > 50 ||
           options.some((option) => typeof option !== 'string' || !option.trim() || option.length > 120))) ||
-      (type !== 'single_select' && options.length > 0)
+      (!choiceQuestion && options.length > 0)
     ) {
       throw new WorkspaceInputError(`Question ${index + 1} options are invalid.`)
+    }
+    const sensitivity = readChoice(
+      field.sensitivity,
+      `Question ${index + 1} sensitivity`,
+      ['standard', 'personal', 'restricted', 'safeguarding'],
+      'standard',
+    )
+    const helpText = readText(field.helpText, `Question ${index + 1} help text`, 500)
+    const unit = readText(field.unit, `Question ${index + 1} unit`, 80)
+    const sectionId = readText(field.sectionId, `Question ${index + 1} section`, 40)
+    if (sectionId && !sectionIds.has(sectionId)) {
+      throw new WorkspaceInputError(`Question ${index + 1} refers to an unknown section.`)
+    }
+    const indicatorId = readUuid(field.indicatorId, `Question ${index + 1} indicator`)
+    const validationInput = field.validation ?? {}
+    if (!isObject(validationInput)) {
+      throw new WorkspaceInputError(`Question ${index + 1} validation rules are invalid.`)
+    }
+    const validationKeys = new Set(['min', 'max', 'minLength', 'maxLength', 'message'])
+    if (Object.keys(validationInput).some((key) => !validationKeys.has(key))) {
+      throw new WorkspaceInputError(`Question ${index + 1} validation rules contain an unsupported field.`)
+    }
+    const validation = {}
+    for (const bound of ['min', 'max']) {
+      if (validationInput[bound] !== undefined) {
+        validation[bound] = readNumber(validationInput[bound], `Question ${index + 1} ${bound}`)
+      }
+    }
+    if (
+      validation.min !== undefined &&
+      validation.max !== undefined &&
+      validation.min > validation.max
+    ) {
+      throw new WorkspaceInputError(`Question ${index + 1} minimum must not exceed its maximum.`)
+    }
+    for (const bound of ['minLength', 'maxLength']) {
+      if (validationInput[bound] !== undefined) {
+        const number = readNumber(validationInput[bound], `Question ${index + 1} ${bound}`)
+        if (!Number.isInteger(number) || number < 0 || number > 5000) {
+          throw new WorkspaceInputError(`Question ${index + 1} ${bound} must be a whole number from 0 to 5000.`)
+        }
+        validation[bound] = number
+      }
+    }
+    if (
+      validation.minLength !== undefined &&
+      validation.maxLength !== undefined &&
+      validation.minLength > validation.maxLength
+    ) {
+      throw new WorkspaceInputError(`Question ${index + 1} minimum length must not exceed its maximum length.`)
+    }
+    if (validationInput.message !== undefined) {
+      validation.message = readText(
+        validationInput.message,
+        `Question ${index + 1} validation message`,
+        250,
+      )
+    }
+    if (type === 'rating') {
+      validation.min ??= 1
+      validation.max ??= 5
+      if (
+        !Number.isInteger(validation.min) ||
+        !Number.isInteger(validation.max) ||
+        validation.min > validation.max
+      ) {
+        throw new WorkspaceInputError(`Question ${index + 1} rating range must use whole numbers in ascending order.`)
+      }
+    }
+    if (type === 'indicator_value' && !indicatorId) {
+      throw new WorkspaceInputError(`Question ${index + 1} must link to an existing indicator.`)
     }
     return {
       key,
       label,
+      helpText,
       type,
       required: field.required,
-      options: type === 'single_select' ? options.map((option) => option.trim()) : [],
+      options: choiceQuestion ? options.map((option) => option.trim()) : [],
+      sensitivity,
+      validation,
+      unit,
+      sectionId,
+      indicatorId,
     }
   })
 }
@@ -232,7 +359,7 @@ const recordDefinitions = {
     defaultStatus: 'draft',
   },
   forms: {
-    fields: ['description', 'projectId', 'fields'],
+    fields: ['description', 'purpose', 'language', 'projectId', 'sections', 'fields'],
     statuses: ['draft', 'published', 'archived'],
     defaultStatus: 'draft',
   },
@@ -425,14 +552,24 @@ export function validateWorkspaceRecord(
       }
       break
     }
-    case 'forms':
+    case 'forms': {
+      const sections = validateFormSections(detailsInput.sections)
+      const fields = validateFormFields(
+        detailsInput.fields,
+        currentDetails.fields,
+        sections,
+      )
       details = {
         description: readText(detailsInput.description, 'Description', 4000),
+        purpose: readText(detailsInput.purpose, 'Form purpose', 1000),
+        language: readText(detailsInput.language, 'Form language', 35),
         projectId: readUuid(detailsInput.projectId, 'Project'),
-        fields: validateFormFields(detailsInput.fields, currentDetails.fields),
+        sections,
+        fields,
         schemaVersion: currentDetails.schemaVersion ?? 1,
       }
       break
+    }
     case 'indicators':
       details = {
         projectId: readUuid(detailsInput.projectId, 'Project'),
@@ -539,20 +676,65 @@ export function validateSubmissionAnswers(fields, answers) {
     switch (field.type) {
       case 'short_text':
       case 'long_text':
-        if (typeof value !== 'string' || value.length > (field.type === 'short_text' ? 500 : 5000)) {
+        if (
+          typeof value !== 'string' ||
+          value.length > (
+            field.validation?.maxLength ??
+            (field.type === 'short_text' ? 500 : 5000)
+          ) ||
+          value.length < (field.validation?.minLength ?? 0)
+        ) {
           throw new WorkspaceInputError(`${field.label} must be valid text.`)
         }
         normalized[field.key] = value.trim()
         break
-      case 'number':
-        normalized[field.key] = readNumber(value, field.label, { required: true })
+      case 'integer':
+        {
+          const number = readNumber(value, field.label, { required: true })
+          if (!Number.isInteger(number)) {
+            throw new WorkspaceInputError(`${field.label} must be a whole number.`)
+          }
+          if (
+            (field.validation?.min !== undefined && number < field.validation.min) ||
+            (field.validation?.max !== undefined && number > field.validation.max)
+          ) {
+            throw new WorkspaceInputError(`${field.label} is outside the allowed range.`)
+          }
+          normalized[field.key] = number
+        }
         break
+      case 'decimal':
+      case 'number':
+      case 'rating':
+      case 'indicator_value': {
+        const number = readNumber(value, field.label, { required: true })
+        if (
+          (field.type === 'rating' && !Number.isInteger(number)) ||
+          (field.validation?.min !== undefined && number < field.validation.min) ||
+          (field.validation?.max !== undefined && number > field.validation.max)
+        ) {
+          throw new WorkspaceInputError(`${field.label} is outside the allowed range.`)
+        }
+        normalized[field.key] = number
+        break
+      }
       case 'date':
         normalized[field.key] = readDate(value, field.label)
         break
       case 'single_select':
+      case 'select_list':
         if (typeof value !== 'string' || !field.options.includes(value)) {
           throw new WorkspaceInputError(`Choose a valid option for ${field.label}.`)
+        }
+        normalized[field.key] = value
+        break
+      case 'multiple_select':
+        if (
+          !Array.isArray(value) ||
+          value.some((option) => typeof option !== 'string' || !field.options.includes(option)) ||
+          new Set(value).size !== value.length
+        ) {
+          throw new WorkspaceInputError(`Choose valid options for ${field.label}.`)
         }
         normalized[field.key] = value
         break
@@ -579,7 +761,7 @@ export function validateSubmissionReview(payload, currentDetails) {
   const status = readChoice(
     payload.status,
     'Review status',
-    ['needs_review', 'reviewed', 'flagged'],
+    ['submitted', 'needs_review', 'in_review', 'reviewed', 'approved', 'returned', 'rejected', 'flagged'],
     currentDetails.qualityStatus ?? 'needs_review',
   )
   const qualityNote = readText(

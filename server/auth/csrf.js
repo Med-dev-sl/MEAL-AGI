@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { getSessionUser } from './session.js'
 
 export function issueCsrfToken(request, response) {
   request.session.csrfToken ??= randomBytes(32).toString('hex')
@@ -6,7 +7,22 @@ export function issueCsrfToken(request, response) {
   response.json({ csrfToken: request.session.csrfToken })
 }
 
-export function requireCsrf(request, response, next) {
+export async function requireCsrf(request, response, next) {
+  const authorization = request.get('authorization')
+  if (authorization?.startsWith('Bearer ')) {
+    try {
+      const user = await getSessionUser(request)
+      if (user?.isMobileAuth) {
+        request.mobileAuthUser = user
+        next()
+        return
+      }
+    } catch (error) {
+      next(error)
+      return
+    }
+  }
+
   const token = request.get('x-csrf-token')
   const expected = request.session.csrfToken
 

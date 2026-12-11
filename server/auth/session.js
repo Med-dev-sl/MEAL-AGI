@@ -1,6 +1,36 @@
+import { createHash } from 'node:crypto'
 import { pool } from '../db/pool.js'
 
 export async function getSessionUser(request) {
+  const authorization = request.get?.('authorization') ?? request.headers?.authorization
+  if (authorization !== undefined) {
+    const match =
+      typeof authorization === 'string'
+        ? /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization)
+        : null
+    if (!match) return null
+    const tokenHash = createHash('sha256').update(match[1]).digest('hex')
+    const { rows } = await pool.query(
+      `SELECT session.id::TEXT AS "mobileSessionId",
+          user_account.id, user_account.email, user_account.role
+       FROM mobile_auth_sessions session
+       JOIN users user_account ON user_account.id = session.user_id
+       WHERE session.access_token_hash = $1
+         AND session.access_expires_at > NOW()
+         AND session.revoked_at IS NULL
+         AND user_account.role IN ('admin', 'member')
+       LIMIT 1`,
+      [tokenHash],
+    )
+    if (!rows[0]) return null
+    await pool.query(
+      `UPDATE mobile_auth_sessions SET last_used_at = NOW()
+       WHERE id = $1 AND revoked_at IS NULL`,
+      [rows[0].mobileSessionId],
+    )
+    return { ...rows[0], isMobileAuth: true }
+  }
+
   if (request.session.platformUserId) {
     const { rows } = await pool.query(
       `SELECT pu.id::TEXT AS "platformUserId",

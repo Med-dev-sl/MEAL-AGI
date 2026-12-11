@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { requireCsrf, issueCsrfToken } from '../auth/csrf.js'
@@ -28,6 +28,25 @@ const verificationLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many verification attempts. Try again later.' },
 })
+const mobileLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many mobile sign-in requests. Try again later.' },
+})
+const mobileVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many mobile verification attempts. Try again later.' },
+})
+const mobileTokenPattern = /^[A-Za-z0-9_-]{43,64}$/
+
+function hashMobileToken(token) {
+  return createHash('sha256').update(token).digest('hex')
+}
 
 function saveSession(request) {
   return new Promise((resolve, reject) => {
@@ -78,6 +97,261 @@ async function issueCode({ email, purpose, userId = null, platformUserId = null 
 }
 
 router.get('/csrf', issueCsrfToken)
+
+router.post('/mobile/login', mobileLoginLimiter, async (request, response) => {
+  if (!resendConfigured) {
+    response.status(503).json({
+      error: 'Email sign-in is unavailable. Contact the platform administrator.',
+    })
+    return
+  }
+  const email =
+    typeof request.body?.email === 'string'
+      ? request.body.email.trim().toLowerCase()
+      : ''
+  if (email.length > 254 || !emailPattern.test(email)) {
+    response.status(400).json({ error: 'Enter a valid email address.' })
+    return
+  }
+  const { rows } = await pool.query(
+    `SELECT u.id, u.email
+     FROM users u
+     WHERE LOWER(u.email) = $1 AND u.role IN ('admin', 'member')
+       AND EXISTS (
+         SELECT 1 FROM organizations o
+         LEFT JOIN organization_contacts contact
+           ON contact.organization_id = o.id
+          AND LOWER(contact.email) = LOWER(u.email)
+          AND contact.contact_type IN ('owner', 'operational')
+         LEFT JOIN organization_workspace_members member
+           ON member.organization_id = o.id AND member.user_id = u.id
+          AND member.status = 'active'
+         WHERE o.status = 'active'
+           AND (contact.organization_id IS NOT NULL OR member.id IS NOT NULL)
+       )
+     ORDER BY u.id LIMIT 1`,
+    [email],
+  )
+  if (rows[0]) {
+    await issueCode({
+      email: rows[0].email.trim().toLowerCase(),
+      purpose: 'login',
+      userId: rows[0].id,
+    })
+  }
+  response.setHeader('Cache-Control', 'no-store')
+  response.json({
+    message: 'If an active organization account exists for this email, a verification code has been sent.',
+  })
+})
+
+router.post('/mobile/verify', mobileVerifyLimiter, async (request, response) => {
+  const email =
+    typeof request.body?.email === 'string'
+      ? request.body.email.trim().toLowerCase()
+      : ''
+  const code = typeof request.body?.code === 'string' ? request.body.code : ''
+  if (
+    email.length > 254 ||
+    !emailPattern.test(email) ||
+    !/^\d{6}$/.test(code)
+  ) {
+    response.status(400).json({ error: 'Enter a valid email address and six-digit code.' })
+    return
+  }
+
+  const accessToken = randomBytes(32).toString('base64url')
+  const refreshToken = randomBytes(48).toString('base64url')
+  const client = await pool.connect()
+  let user
+  try {
+    await client.query('BEGIN')
+    const { rows: challengeRows } = await client.query(
+      `SELECT id, code_hash AS "codeHash", attempts, user_id AS "userId"
+       FROM email_auth_codes
+       WHERE LOWER(email) = $1 AND purpose = 'login'
+         AND user_id IS NOT NULL AND platform_user_id IS NULL
+         AND consumed_at IS NULL AND expires_at > NOW() AND attempts < 5
+       ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+      [email],
+    )
+    const challenge = challengeRows[0]
+    if (
+      !challenge ||
+      !matchesEmailCode(challenge.id, email, code, challenge.codeHash)
+    ) {
+      if (challenge) {
+        await client.query(
+          `UPDATE email_auth_codes
+           SET attempts = attempts + 1,
+               consumed_at = CASE WHEN attempts >= 4 THEN NOW() ELSE consumed_at END
+           WHERE id = $1`,
+          [challenge.id],
+        )
+      }
+      await client.query('COMMIT')
+      response.status(401).json({ error: 'Verification code is invalid or expired.' })
+      return
+    }
+
+    const { rows: userRows } = await client.query(
+      `SELECT u.id, u.email, u.role
+       FROM users u
+       WHERE u.id = $1 AND u.role IN ('admin', 'member')
+         AND EXISTS (
+           SELECT 1 FROM organizations o
+           LEFT JOIN organization_contacts contact
+             ON contact.organization_id = o.id
+            AND LOWER(contact.email) = LOWER(u.email)
+            AND contact.contact_type IN ('owner', 'operational')
+           LEFT JOIN organization_workspace_members member
+             ON member.organization_id = o.id AND member.user_id = u.id
+            AND member.status = 'active'
+           WHERE o.status = 'active'
+             AND (contact.organization_id IS NOT NULL OR member.id IS NOT NULL)
+         )
+       FOR UPDATE`,
+      [challenge.userId],
+    )
+    user = userRows[0]
+    if (!user || user.email.trim().toLowerCase() !== email) {
+      await client.query('ROLLBACK')
+      response.status(401).json({ error: 'Verification code is invalid or expired.' })
+      return
+    }
+    await client.query(
+      'UPDATE email_auth_codes SET consumed_at = NOW() WHERE id = $1',
+      [challenge.id],
+    )
+    await client.query(
+      `INSERT INTO mobile_auth_sessions
+        (id, user_id, access_token_hash, access_expires_at,
+         refresh_token_hash, refresh_expires_at)
+       VALUES ($1, $2, $3, NOW() + INTERVAL '15 minutes',
+         $4, NOW() + INTERVAL '30 days')`,
+      [
+        randomUUID(),
+        user.id,
+        hashMobileToken(accessToken),
+        hashMobileToken(refreshToken),
+      ],
+    )
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally {
+    client.release()
+  }
+  response.setHeader('Cache-Control', 'no-store')
+  response.json({
+    user: { email: user.email, role: user.role },
+    accessToken,
+    refreshToken,
+    accessExpiresIn: 900,
+    refreshExpiresIn: 30 * 24 * 60 * 60,
+  })
+})
+
+router.post('/mobile/refresh', mobileVerifyLimiter, async (request, response) => {
+  const refreshToken = request.body?.refreshToken
+  if (typeof refreshToken !== 'string' || !mobileTokenPattern.test(refreshToken)) {
+    response.status(401).json({ error: 'Mobile session is invalid or expired. Sign in again.' })
+    return
+  }
+  const presentedHash = hashMobileToken(refreshToken)
+  const accessToken = randomBytes(32).toString('base64url')
+  const nextRefreshToken = randomBytes(48).toString('base64url')
+  const client = await pool.connect()
+  let result
+  try {
+    await client.query('BEGIN')
+    const { rows } = await client.query(
+      `SELECT id, user_id AS "userId", refresh_token_hash AS "refreshTokenHash",
+          previous_refresh_token_hash AS "previousRefreshTokenHash",
+          refresh_expires_at AS "refreshExpiresAt", revoked_at AS "revokedAt"
+       FROM mobile_auth_sessions
+       WHERE refresh_token_hash = $1 OR previous_refresh_token_hash = $1
+       FOR UPDATE`,
+      [presentedHash],
+    )
+    const session = rows[0]
+    if (!session || session.revokedAt || new Date(session.refreshExpiresAt) <= new Date()) {
+      if (session && !session.revokedAt) {
+        await client.query(
+          'UPDATE mobile_auth_sessions SET revoked_at = NOW() WHERE id = $1',
+          [session.id],
+        )
+      }
+      await client.query('COMMIT')
+      response.status(401).json({ error: 'Mobile session is invalid or expired. Sign in again.' })
+      return
+    }
+    if (session.previousRefreshTokenHash === presentedHash) {
+      await client.query(
+        'UPDATE mobile_auth_sessions SET revoked_at = NOW() WHERE id = $1',
+        [session.id],
+      )
+      await client.query('COMMIT')
+      response.status(401).json({ error: 'This refresh token was already used. Sign in again.' })
+      return
+    }
+    const { rows: userRows } = await client.query(
+      `SELECT id, email, role FROM users
+       WHERE id = $1 AND role IN ('admin', 'member')`,
+      [session.userId],
+    )
+    if (!userRows[0]) {
+      await client.query(
+        'UPDATE mobile_auth_sessions SET revoked_at = NOW() WHERE id = $1',
+        [session.id],
+      )
+      await client.query('COMMIT')
+      response.status(401).json({ error: 'Mobile session is invalid or expired. Sign in again.' })
+      return
+    }
+    await client.query(
+      `UPDATE mobile_auth_sessions
+       SET previous_refresh_token_hash = refresh_token_hash,
+           refresh_token_hash = $2,
+           access_token_hash = $3,
+           access_expires_at = NOW() + INTERVAL '15 minutes',
+           refresh_expires_at = NOW() + INTERVAL '30 days',
+           last_used_at = NOW()
+       WHERE id = $1`,
+      [session.id, hashMobileToken(nextRefreshToken), hashMobileToken(accessToken)],
+    )
+    await client.query('COMMIT')
+    result = { user: userRows[0] }
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally {
+    client.release()
+  }
+  response.setHeader('Cache-Control', 'no-store')
+  response.json({
+    ...result,
+    accessToken,
+    refreshToken: nextRefreshToken,
+    accessExpiresIn: 900,
+    refreshExpiresIn: 30 * 24 * 60 * 60,
+  })
+})
+
+router.post('/mobile/logout', requireCsrf, async (request, response) => {
+  const user = await getSessionUser(request)
+  if (!user?.isMobileAuth || !user.mobileSessionId) {
+    response.status(401).json({ error: 'Mobile sign-in is required.' })
+    return
+  }
+  await pool.query(
+    `UPDATE mobile_auth_sessions SET revoked_at = NOW()
+     WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+    [user.mobileSessionId, user.id],
+  )
+  response.status(204).end()
+})
 
 router.post('/login', loginLimiter, requireCsrf, async (request, response) => {
   if (!resendConfigured) {

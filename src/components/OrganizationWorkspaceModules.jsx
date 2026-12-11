@@ -592,6 +592,14 @@ function WorkspaceModulePage({
             onCancel={() => setEditing(null)}
             onSave={(payload) => saveFormAssignment(editing.form.id, payload)}
           />
+      ) : editing?.kind === 'record' && resourceType === 'indicators' ? (
+          <IndicatorRecordForm
+            projects={projects}
+            record={editingRecord}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={(payload) => saveRecord(resourceType, payload, editingRecord)}
+          />
       ) : editing?.kind === 'record' ? (
           <WorkspaceRecordForm
             indicators={indicators}
@@ -612,7 +620,19 @@ function WorkspaceModulePage({
             onSave={(payload) => saveSubmissionCorrection(editing.record, payload)}
           />
       ) : null}
-      {!editing && (
+      {!editing && section === 'indicators' && (
+        <IndicatorPortfolio
+          canManage={canManage}
+          indicators={recordsForCurrent}
+          projects={projects}
+          onEdit={(record) => {
+            setEditing({ kind: 'record', record })
+            setError('')
+            setNotice('')
+          }}
+        />
+      )}
+      {!editing && section !== 'indicators' && (
         <RecordList
           canManage={canManage}
           records={recordsForCurrent}
@@ -697,6 +717,379 @@ function ModuleHeader({ title, description, action }) {
       </div>
       {action}
     </header>
+  )
+}
+
+function IndicatorPortfolio({ indicators, projects, canManage, onEdit }) {
+  const [search, setSearch] = useState('')
+  const [projectFilter, setProjectFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const projectNames = new Map(projects.map((project) => [project.id, project.title]))
+  const statusCounts = Object.fromEntries(
+    statusChoices.indicators.map((status) => [
+      status,
+      indicators.filter((indicator) => indicator.status === status).length,
+    ]),
+  )
+  const activeCount = indicators.filter((indicator) => indicator.status !== 'archived').length
+  const attentionCount = (statusCounts.at_risk ?? 0) + (statusCounts.off_track ?? 0)
+  const measuredCount = indicators.filter(
+    (indicator) => indicator.details.currentValue !== null && indicator.details.currentValue !== undefined,
+  ).length
+  const normalizedSearch = search.trim().toLocaleLowerCase()
+  const filteredIndicators = indicators.filter((indicator) => {
+    const projectName = projectNames.get(indicator.details.projectId) ?? ''
+    const matchesSearch = !normalizedSearch || [
+      indicator.title,
+      indicator.details.definition,
+      indicator.details.unit,
+      indicator.details.frequency,
+      projectName,
+    ].some((value) => String(value ?? '').toLocaleLowerCase().includes(normalizedSearch))
+    const matchesProject =
+      !projectFilter || indicator.details.projectId === projectFilter
+    const matchesStatus = !statusFilter || indicator.status === statusFilter
+    return matchesSearch && matchesProject && matchesStatus
+  })
+
+  return (
+    <div className="ngo-indicator-portfolio">
+      <div className="ngo-indicator-stat-grid">
+        <article className="ngo-indicator-stat-card is-purple">
+          <span className="ngo-indicator-stat-icon" aria-hidden="true">◎</span>
+          <div><span>Active indicators</span><strong>{activeCount}</strong></div>
+          <small>{indicators.length} in the organization catalogue</small>
+        </article>
+        <article className="ngo-indicator-stat-card is-green">
+          <span className="ngo-indicator-stat-icon" aria-hidden="true">↗</span>
+          <div><span>On track</span><strong>{statusCounts.on_track ?? 0}</strong></div>
+          <small>Based on the current indicator status</small>
+        </article>
+        <article className="ngo-indicator-stat-card is-amber">
+          <span className="ngo-indicator-stat-icon" aria-hidden="true">!</span>
+          <div><span>Needs attention</span><strong>{attentionCount}</strong></div>
+          <small>At risk or off track</small>
+        </article>
+        <article className="ngo-indicator-stat-card is-blue">
+          <span className="ngo-indicator-stat-icon" aria-hidden="true">◷</span>
+          <div><span>With latest actual</span><strong>{measuredCount}</strong></div>
+          <small>Have a recorded current value</small>
+        </article>
+      </div>
+
+      <section aria-labelledby="ngo-indicator-health-title" className="ngo-indicator-health">
+        <div className="ngo-indicator-health-copy">
+          <div>
+            <span className="ngo-indicator-section-label">PORTFOLIO SNAPSHOT</span>
+            <h2 id="ngo-indicator-health-title">Indicator status</h2>
+          </div>
+          <p>Actuals and targets are shown as reported values. Status summarizes progress without assuming whether the desired direction is up or down.</p>
+        </div>
+        {indicators.length > 0 ? (
+          <>
+            <div
+              aria-label={statusChoices.indicators.map((status) => `${labelize(status)}: ${statusCounts[status]}`).join(', ')}
+              className="ngo-indicator-status-bar"
+              role="img"
+            >
+              {statusChoices.indicators.map((status) => statusCounts[status] > 0 && (
+                <span
+                  className={`is-${status}`}
+                  key={status}
+                  style={{ flexGrow: statusCounts[status] }}
+                />
+              ))}
+            </div>
+            <div className="ngo-indicator-status-legend">
+              {statusChoices.indicators.map((status) => (
+                <span key={status}>
+                  <i className={`is-${status}`} />
+                  {labelize(status)}
+                  <strong>{statusCounts[status]}</strong>
+                </span>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="ngo-indicator-health-empty">Add indicators to see a portfolio status summary.</p>
+        )}
+      </section>
+
+      <section aria-labelledby="ngo-indicator-register-title" className="ngo-indicator-register">
+        <div className="ngo-indicator-register-heading">
+          <div>
+            <span className="ngo-indicator-section-label">MEASUREMENT CATALOGUE</span>
+            <h2 id="ngo-indicator-register-title">Indicator register</h2>
+          </div>
+          <span className="ngo-indicator-result-count">
+            {filteredIndicators.length} of {indicators.length} indicators
+          </span>
+        </div>
+        <div className="ngo-indicator-filters">
+          <label className="ngo-indicator-search">
+            <span>Search indicators</span>
+            <input
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by name, project, or definition"
+              type="search"
+              value={search}
+            />
+          </label>
+          <label>
+            Project
+            <select onChange={(event) => setProjectFilter(event.target.value)} value={projectFilter}>
+              <option value="">All projects</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>{project.title}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Status
+            <select onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
+              <option value="">All statuses</option>
+              {statusChoices.indicators.map((status) => (
+                <option key={status} value={status}>{labelize(status)}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {filteredIndicators.length > 0 ? (
+          <div className="ngo-indicator-list">
+            {filteredIndicators.map((indicator) => {
+              const details = indicator.details
+              const projectName = projectNames.get(details.projectId) ?? 'Organization-wide'
+              return (
+                <article className="ngo-indicator-card" key={indicator.id}>
+                  <div className="ngo-indicator-card-header">
+                    <div className="ngo-indicator-card-title">
+                      <span className="ngo-indicator-project-name">{projectName}</span>
+                      <h3>{indicator.title}</h3>
+                    </div>
+                    <span className={`ngo-module-status is-${indicator.status}`}>
+                      {labelize(indicator.status)}
+                    </span>
+                    {canManage && (
+                      <button className="ngo-module-secondary" onClick={() => onEdit(indicator)} type="button">
+                        Edit indicator
+                      </button>
+                    )}
+                  </div>
+                  <p className="ngo-indicator-definition">
+                    {details.definition || 'No indicator definition has been added.'}
+                  </p>
+                  <div className="ngo-indicator-measures">
+                    <IndicatorMeasure label="Baseline" value={formatIndicatorValue(details.baseline, details.unit)} />
+                    <IndicatorMeasure label="Latest actual" value={formatIndicatorValue(details.currentValue, details.unit)} />
+                    <IndicatorMeasure label="Target" value={formatIndicatorValue(details.target, details.unit)} />
+                    <IndicatorMeasure label="Frequency" value={details.frequency || 'Not set'} />
+                  </div>
+                  <div className="ngo-indicator-card-footer">
+                    <span>
+                      <i aria-hidden="true">◷</i>
+                      Last measured {formatIndicatorDate(details.lastMeasuredOn)}
+                    </span>
+                    <span>Updated {formatIndicatorDate(indicator.updatedAt)}</span>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="ngo-indicator-empty">
+            <span aria-hidden="true">◎</span>
+            <strong>{indicators.length ? 'No indicators match these filters' : 'Your indicator register is ready'}</strong>
+            <p>
+              {indicators.length
+                ? 'Try another search or clear a filter to see more results.'
+                : 'Create a measure with a clear definition, unit, baseline, and target to start tracking results.'}
+            </p>
+            {(search || projectFilter || statusFilter) && (
+              <button
+                className="ngo-module-secondary"
+                onClick={() => {
+                  setSearch('')
+                  setProjectFilter('')
+                  setStatusFilter('')
+                }}
+                type="button"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function IndicatorMeasure({ label, value }) {
+  return (
+    <div className="ngo-indicator-measure">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  )
+}
+
+function formatIndicatorValue(value, unit) {
+  if (value === null || value === undefined || value === '') return 'Not recorded'
+  const number = Number(value)
+  const formatted = Number.isFinite(number)
+    ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(number)
+    : String(value)
+  return [formatted, unit].filter(Boolean).join(' ')
+}
+
+function formatIndicatorDate(value) {
+  if (!value) return 'not recorded'
+  const dateValue = String(value).slice(0, 10)
+  const date = new Date(`${dateValue}T00:00:00`)
+  return Number.isNaN(date.getTime()) ? 'not recorded' : date.toLocaleDateString()
+}
+
+function IndicatorRecordForm({ record, projects, saving, onCancel, onSave }) {
+  const [title, setTitle] = useState(record?.title ?? '')
+  const [status, setStatus] = useState(record?.status ?? 'on_track')
+  const [details, setDetails] = useState(() => ({
+    projectId: '',
+    definition: '',
+    unit: '',
+    baseline: '',
+    target: '',
+    frequency: '',
+    currentValue: '',
+    lastMeasuredOn: '',
+    ...(record?.details ?? {}),
+  }))
+
+  function updateDetail(key, value) {
+    setDetails((current) => ({ ...current, [key]: value }))
+  }
+
+  function updateNumber(key, value) {
+    updateDetail(key, value === '' ? '' : Number(value))
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    onSave({
+      title,
+      status,
+      details: {
+        projectId: details.projectId || null,
+        definition: details.definition,
+        unit: details.unit,
+        baseline: details.baseline === '' ? null : details.baseline,
+        target: details.target === '' ? null : details.target,
+        frequency: details.frequency,
+        currentValue: details.currentValue === '' ? null : details.currentValue,
+        lastMeasuredOn: details.lastMeasuredOn || null,
+      },
+    })
+  }
+
+  return (
+    <form className="ngo-module-card ngo-module-form ngo-form-builder ngo-indicator-form" onSubmit={submit}>
+      <header className="ngo-form-builder-header">
+        <div>
+          <span className="ngo-form-kicker">INDICATOR SETUP · {record ? 'EDITING' : 'NEW'}</span>
+          <h2>{record ? 'Update indicator' : 'Create an indicator'}</h2>
+          <p>Define what will be measured, how often, and the values your team will track.</p>
+        </div>
+        <span className={`ngo-module-status is-${status}`}>{labelize(status)}</span>
+      </header>
+
+      <section className="ngo-form-details-card">
+        <div className="ngo-form-step-heading">
+          <span className="ngo-form-step-number">01</span>
+          <div>
+            <h3>Indicator definition</h3>
+            <p>Describe the measure and where it belongs.</p>
+          </div>
+        </div>
+        <div className="ngo-form-details-grid">
+          <label className="ngo-form-field-wide">Indicator name
+            <input maxLength="160" onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Households with access to safe water" required value={title} />
+          </label>
+          <label>Project <span className="ngo-form-optional">Optional</span>
+            <select onChange={(event) => updateDetail('projectId', event.target.value)} value={details.projectId ?? ''}>
+              <option value="">Organization-wide</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+          </label>
+          <label className="ngo-form-field-wide">Operational definition
+            <textarea maxLength="4000" onChange={(event) => updateDetail('definition', event.target.value)} placeholder="Explain what is counted, who is included, and any exclusions." rows="4" value={details.definition ?? ''} />
+          </label>
+        </div>
+      </section>
+
+      <section className="ngo-form-details-card">
+        <div className="ngo-form-step-heading">
+          <span className="ngo-form-step-number">02</span>
+          <div>
+            <h3>Measurement plan</h3>
+            <p>Set the unit, reporting rhythm, and reference values.</p>
+          </div>
+        </div>
+        <div className="ngo-form-details-grid">
+          <label>Unit of measure
+            <input maxLength="80" onChange={(event) => updateDetail('unit', event.target.value)} placeholder="e.g. households, people, %" required value={details.unit ?? ''} />
+          </label>
+          <label>Reporting frequency
+            <input list="ngo-indicator-frequency-options" maxLength="80" onChange={(event) => updateDetail('frequency', event.target.value)} placeholder="e.g. Quarterly" value={details.frequency ?? ''} />
+            <datalist id="ngo-indicator-frequency-options">
+              {['Monthly', 'Quarterly', 'Semiannual', 'Annual', 'Custom'].map((frequency) => (
+                <option key={frequency} value={frequency} />
+              ))}
+            </datalist>
+          </label>
+          <label>Baseline value <span className="ngo-form-optional">Optional</span>
+            <input onChange={(event) => updateNumber('baseline', event.target.value)} step="any" type="number" value={details.baseline ?? ''} />
+          </label>
+          <label>Target value <span className="ngo-form-optional">Optional</span>
+            <input onChange={(event) => updateNumber('target', event.target.value)} step="any" type="number" value={details.target ?? ''} />
+          </label>
+        </div>
+      </section>
+
+      <section className="ngo-form-details-card">
+        <div className="ngo-form-step-heading">
+          <span className="ngo-form-step-number">03</span>
+          <div>
+            <h3>Latest measurement</h3>
+            <p>Record the most recent aggregate value and its measurement date.</p>
+          </div>
+        </div>
+        <div className="ngo-form-details-grid">
+          <label>Current actual <span className="ngo-form-optional">Optional</span>
+            <input onChange={(event) => updateNumber('currentValue', event.target.value)} step="any" type="number" value={details.currentValue ?? ''} />
+          </label>
+          <label>Measured on <span className="ngo-form-optional">Optional</span>
+            <input onChange={(event) => updateDetail('lastMeasuredOn', event.target.value)} type="date" value={details.lastMeasuredOn ?? ''} />
+          </label>
+          <label>Status
+            <select onChange={(event) => setStatus(event.target.value)} value={status}>
+              {statusChoices.indicators.map((value) => (
+                <option key={value} value={value}>{labelize(value)}</option>
+              ))}
+            </select>
+          </label>
+          <p className="ngo-indicator-privacy-note">
+            Store aggregated values here. Individual respondent records belong in their assigned form submissions.
+          </p>
+        </div>
+      </section>
+
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving} type="submit">
+          {saving ? 'Saving…' : record ? 'Save changes' : 'Save indicator'}
+        </button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
   )
 }
 
@@ -831,7 +1224,7 @@ function WorkspaceRecordForm({
           </div>
           <div className="ngo-form-details-grid">
             <label className="ngo-form-field-wide">Form name
-              <input maxLength="160" onChange={(event) => setTitle(event.target.value)} required value={title} />
+              <input maxLength="160" onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Community Needs Assessment" required value={title} />
             </label>
             {definition.map(([key, label, type, choices]) => (
               <WorkspaceField
@@ -910,7 +1303,24 @@ function WorkspaceField({ name, label, type, details, onChange, projects, review
     )
   }
   if (type === 'textarea') {
-    return <label className={['description', 'purpose'].includes(name) ? 'ngo-form-field-wide' : undefined}>{label}<textarea maxLength={name === 'message' ? 5000 : 5000} onChange={(event) => onChange(name, event.target.value)} rows="4" value={value ?? ''} /></label>
+    return (
+      <label className={['description', 'purpose'].includes(name) ? 'ngo-form-field-wide' : undefined}>
+        {label}
+        <textarea
+          maxLength={5000}
+          onChange={(event) => onChange(name, event.target.value)}
+          placeholder={
+            name === 'description'
+              ? 'Briefly describe what this form collects.'
+              : name === 'purpose'
+                ? 'Explain how the collected information will be used.'
+                : undefined
+          }
+          rows="4"
+          value={value ?? ''}
+        />
+      </label>
+    )
   }
   if (type === 'choice') {
     return (
@@ -924,8 +1334,9 @@ function WorkspaceField({ name, label, type, details, onChange, projects, review
   return (
     <label>{label}
       <input
-        maxLength={type === 'email' ? 254 : undefined}
+        maxLength={type === 'email' ? 254 : name === 'language' ? 35 : undefined}
         onChange={(event) => onChange(name, type === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)}
+        placeholder={name === 'language' ? 'e.g. en' : undefined}
         required={name === 'unit' || name === 'email'}
         type={type}
         value={value ?? ''}

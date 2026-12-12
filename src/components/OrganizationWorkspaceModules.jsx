@@ -217,6 +217,9 @@ function WorkspaceModulePage({
     ['forms', 'learning', 'people'].includes(section) ? subtab : section
   const path = basePath(workspace.id)
   const canLoadIndicators = workspace.entitlements?.indicator_dashboards === true
+  const canUseLearningAi =
+    workspace.contactType === 'owner' &&
+    workspace.entitlements?.ai_assisted_draft_briefs === true
 
   async function loadRecords(resourceType = selectedResource) {
     const result = await requestJson(`${path}/records/${resourceType}`)
@@ -647,6 +650,9 @@ function WorkspaceModulePage({
           />
       ) : editing?.kind === 'record' && resourceType === 'learning_reviews' ? (
           <LearningReviewForm
+            aiOptedIn={workspace.aiOptedIn === true}
+            canUseAi={canUseLearningAi}
+            organizationId={workspace.id}
             projects={projects}
             record={editingRecord}
             saving={saving}
@@ -655,6 +661,9 @@ function WorkspaceModulePage({
           />
       ) : editing?.kind === 'record' && resourceType === 'actions' ? (
           <LearningActionForm
+            aiOptedIn={workspace.aiOptedIn === true}
+            canUseAi={canUseLearningAi}
+            organizationId={workspace.id}
             projects={projects}
             reviews={forms}
             record={editingRecord}
@@ -1121,7 +1130,16 @@ function FeedbackPortfolio({ records, projects, canManage, onEdit, onCreate }) {
   )
 }
 
-function LearningReviewForm({ record, projects, saving, onCancel, onSave }) {
+function LearningReviewForm({
+  aiOptedIn,
+  canUseAi,
+  organizationId,
+  record,
+  projects,
+  saving,
+  onCancel,
+  onSave,
+}) {
   const [title, setTitle] = useState(record?.title ?? '')
   const [status, setStatus] = useState(record?.status ?? 'planned')
   const [details, setDetails] = useState(() => ({
@@ -1203,6 +1221,18 @@ function LearningReviewForm({ record, projects, saving, onCancel, onSave }) {
             <textarea maxLength="5000" onChange={(event) => updateDetail('summary', event.target.value)} placeholder="What did the team observe? What worked, what was difficult, and what remains uncertain?" rows="5" value={details.summary ?? ''} />
             <small className="ngo-learning-field-hint">Separate observed evidence from interpretation. Do not claim causal impact unless supported by an appropriate evaluation.</small>
           </label>
+          {canUseAi && (
+            <div className="ngo-form-field-wide">
+              <LearningAiDraftPanel
+                aiOptedIn={aiOptedIn}
+                contextLabel="Review narrative"
+                getNarrative={() => details.summary ?? ''}
+                onApply={(summary) => updateDetail('summary', summary)}
+                organizationId={organizationId}
+                useLabel="Use draft in learning summary"
+              />
+            </div>
+          )}
         </div>
       </section>
       <p className="ngo-learning-boundary-note">
@@ -1216,7 +1246,17 @@ function LearningReviewForm({ record, projects, saving, onCancel, onSave }) {
   )
 }
 
-function LearningActionForm({ record, projects, reviews, saving, onCancel, onSave }) {
+function LearningActionForm({
+  aiOptedIn,
+  canUseAi,
+  organizationId,
+  record,
+  projects,
+  reviews,
+  saving,
+  onCancel,
+  onSave,
+}) {
   const [title, setTitle] = useState(record?.title ?? '')
   const [status, setStatus] = useState(record?.status ?? 'open')
   const [details, setDetails] = useState(() => ({
@@ -1279,6 +1319,26 @@ function LearningActionForm({ record, projects, reviews, saving, onCancel, onSav
             <textarea maxLength="3000" onChange={(event) => updateDetail('description', event.target.value)} placeholder="Add the steps or context needed to complete this action." rows="4" value={details.description ?? ''} />
             <small className="ngo-learning-field-hint">Keep the action focused on follow-up work, not sensitive review discussion.</small>
           </label>
+          {canUseAi && (
+            <div className="ngo-form-field-wide">
+              <LearningAiDraftPanel
+                aiOptedIn={aiOptedIn}
+                contextLabel="Proposed action and linked review summary"
+                getNarrative={() => {
+                  const linkedReview = reviews.find((review) => review.id === details.reviewId)
+                  return [
+                    title && `Proposed action: ${title}`,
+                    details.description && `Current description: ${details.description}`,
+                    linkedReview?.details.summary &&
+                      `Related review summary: ${linkedReview.details.summary}`,
+                  ].filter(Boolean).join('\n\n')
+                }}
+                onApply={(summary) => updateDetail('description', summary)}
+                organizationId={organizationId}
+                useLabel="Use draft in action description"
+              />
+            </div>
+          )}
           <label>Project
             <select
               onChange={(event) => {
@@ -1340,6 +1400,153 @@ function LearningActionForm({ record, projects, reviews, saving, onCancel, onSav
         <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
       </div>
     </form>
+  )
+}
+
+function LearningAiDraftPanel({
+  aiOptedIn,
+  contextLabel,
+  getNarrative,
+  onApply,
+  organizationId,
+  useLabel,
+}) {
+  const [open, setOpen] = useState(false)
+  const [narrative, setNarrative] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const [output, setOutput] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  function toggle() {
+    if (!open) {
+      setNarrative(getNarrative())
+      setConfirmed(false)
+      setOutput(null)
+      setError('')
+    }
+    setOpen(!open)
+  }
+
+  async function generateDraft() {
+    setBusy(true)
+    setError('')
+    setOutput(null)
+    try {
+      const token = await csrfToken()
+      const result = await requestJson('/api/v1/organization/ai-inference', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        body: JSON.stringify({
+          organizationId,
+          taskType: 'review_summary',
+          narrative,
+          confirmApprovedNarrative: confirmed,
+        }),
+      })
+      setOutput(result.output)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="ngo-learning-ai-panel">
+      <div className="ngo-learning-ai-heading">
+        <div>
+          <span className="ngo-form-kicker">GOVERNED AI ASSISTANCE</span>
+          <strong>Draft a concise summary</strong>
+          <small>AI can summarize approved narrative; it does not create actions or make decisions.</small>
+        </div>
+        <button
+          aria-expanded={open}
+          className="ngo-module-secondary"
+          onClick={toggle}
+          type="button"
+        >
+          {open ? 'Close AI assistant' : 'Open AI assistant'}
+        </button>
+      </div>
+      {open && (
+        <div className="ngo-learning-ai-content">
+          <p className="ngo-learning-ai-privacy">
+            Only the text below is sent after you choose Generate. Remove names, contact details, restricted review notes, and sensitive feedback. The draft is not saved unless you choose to use it, and it still requires your review.
+          </p>
+          {!aiOptedIn && (
+            <p className="ngo-module-notice">
+              AI is not enabled for this workspace. Review its policy and opt in from the{' '}
+              <a href="/organization/ai-assistant">AI assistant settings</a>.
+            </p>
+          )}
+          {error && <p className="ngo-inline-error" role="alert">{error}</p>}
+          <label className="ngo-learning-ai-input">
+            {contextLabel}
+            <textarea
+              maxLength={2000}
+              onChange={(event) => {
+                setNarrative(event.target.value)
+                setConfirmed(false)
+                setOutput(null)
+              }}
+              placeholder="Add or edit approved narrative for a draft summary."
+              required
+              rows={5}
+              value={narrative}
+            />
+            <small className="ngo-learning-field-hint">
+              Review the text before sending. {narrative.length}/2,000 characters.
+              {narrative.length > 2000 && ' Shorten the context to continue.'}
+            </small>
+          </label>
+          <label className="ngo-module-checkbox ngo-learning-ai-confirm">
+            <input
+              checked={confirmed}
+              onChange={(event) => setConfirmed(event.target.checked)}
+              type="checkbox"
+            />
+            I confirm this narrative is approved for AI processing and contains no restricted or identifying information.
+          </label>
+          <button
+            className="ngo-module-primary"
+            disabled={!aiOptedIn || !confirmed || !narrative.trim() || narrative.length > 2000 || busy}
+            onClick={generateDraft}
+            type="button"
+          >
+            {busy ? 'Processing locally…' : 'Generate AI summary'}
+          </button>
+          {output && (
+            <section aria-live="polite" className="ngo-learning-ai-output">
+              <div className="ngo-learning-ai-output-heading">
+                <h3>AI draft · human review required</h3>
+                <span>Not saved</span>
+              </div>
+              <p>{output.summary}</p>
+              {output.keyPoints?.length > 0 && (
+                <div>
+                  <strong>Key points</strong>
+                  <ul>{output.keyPoints.map((point, index) => <li key={`${point}-${index}`}>{point}</li>)}</ul>
+                </div>
+              )}
+              {output.caveats?.length > 0 && (
+                <div>
+                  <strong>Caveats</strong>
+                  <ul>{output.caveats.map((caveat, index) => <li key={`${caveat}-${index}`}>{caveat}</li>)}</ul>
+                </div>
+              )}
+              <button
+                className="ngo-module-secondary"
+                onClick={() => onApply(output.summary)}
+                type="button"
+              >
+                {useLabel}
+              </button>
+            </section>
+          )}
+        </div>
+      )}
+    </section>
   )
 }
 

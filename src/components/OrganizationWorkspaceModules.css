@@ -1741,6 +1741,504 @@
   grid-column: 2;
 }
 
+.ngo-learning-workspace {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.ngo-learning-scope-note {
+  margin: -5px 0 -7px;
+  color: #817989;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.ngo-learning-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ngo-learning-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e8e2ed;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 5px 16px rgba(48, 32, 68, 0.035);
+}
+
+.ngo-learning-stat-card > span {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  border-radius: 12px;
+  background: #f1eafa;
+  color: #60427e;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.ngo-learning-stat-card.is-amber > span {
+  background: #fff6e8;
+  color: #9a6d25;
+}
+
+.ngo-learning-stat-card.is-green > span {
+  background: #edf6ef;
+  color: #467450;
+}
+
+.ngo-learning-stat-card.is-blue > span {
+  background: #edf4fa;
+  color: #4b6f93;
+}
+
+.ngo-learning-stat-card.is-rose > span {
+  background: #fff0ef;
+  color: #a2544c;
+}
+
+.ngo-learning-stat-card > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ngo-learning-stat-card small {
+  color: #777181;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.ngo-learning-stat-card strong {
+  color: #32283d;
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.ngo-learning-analytics-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 13px;
+}
+
+.ngo-learning-analytics-card,
+.ngo-learning-register {
+  display: grid;
+  align-content: start;
+  gap: 15px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e8e2ed;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(48, 32, 68, 0.03);
+}
+
+.ngo-learning-card-heading,
+.ngo-learning-register-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ngo-learning-card-heading h2,
+.ngo-learning-register-heading h2 {
+  margin: 4px 0 0;
+  color: #342d40;
+  font-size: 15px;
+}
+
+.ngo-learning-chart-context,
+.ngo-learning-total {
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: #f5f2f8;
+  color: #756d7d;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ngo-learning-chart {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 3px;
+}
+
+.ngo-learning-review-svg {
+  display: block;
+  width: 100%;
+  height: 160px;
+  overflow: visible;
+}
+
+.ngo-learning-chart-gridline {
+  stroke: #eeeaf2;
+  stroke-dasharray: 4 5;
+  stroke-width: 1;
+}
+
+.ngo-learning-chart-bar {
+  fill: var(--ngo-primary);
+  opacity: 0.82;
+  transition: opacity 140ms ease;
+}
+
+.ngo-learning-chart-bar:hover {
+  opacity: 1;
+}
+
+.ngo-learning-chart-value {
+  fill: #62566e;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.ngo-learning-chart-labels {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  color: #827a8b;
+  font-size: 9px;
+  text-align: center;
+}
+
+.ngo-learning-chart-note,
+.ngo-learning-chart-empty {
+  margin: 0;
+  color: #817989;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.ngo-learning-chart-empty {
+  position: absolute;
+  inset: 45% 0 auto;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.88);
+  text-align: center;
+}
+
+.ngo-learning-action-chart {
+  display: grid;
+  gap: 15px;
+  padding: 18px 0 8px;
+}
+
+.ngo-learning-status-bar {
+  display: flex;
+  overflow: hidden;
+  height: 11px;
+  border-radius: 999px;
+  background: #f1eef3;
+}
+
+.ngo-learning-status-bar > span {
+  min-width: 5px;
+}
+
+.ngo-learning-status-bar .is-open,
+.ngo-learning-status-legend i.is-open {
+  background: #7c6a93;
+}
+
+.ngo-learning-status-bar .is-in-progress,
+.ngo-learning-status-legend i.is-in-progress {
+  background: #6a8faf;
+}
+
+.ngo-learning-status-bar .is-blocked,
+.ngo-learning-status-legend i.is-blocked {
+  background: #ce705f;
+}
+
+.ngo-learning-status-bar .is-completed,
+.ngo-learning-status-legend i.is-completed {
+  background: #5e9b71;
+}
+
+.ngo-learning-status-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.ngo-learning-status-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #756d7d;
+  font-size: 9px;
+  text-transform: capitalize;
+}
+
+.ngo-learning-status-legend i {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ngo-learning-status-legend strong {
+  margin-left: auto;
+  color: #403648;
+  font-size: 10px;
+}
+
+.ngo-learning-overdue-callout {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 11px;
+  border: 1px solid #f0dfda;
+  border-radius: 9px;
+  background: #fff8f6;
+}
+
+.ngo-learning-overdue-callout > span {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 8px;
+  background: #fff0ec;
+  color: #a2544c;
+  font-weight: 800;
+}
+
+.ngo-learning-overdue-callout p {
+  margin: 0;
+  color: #746d7c;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.ngo-learning-overdue-callout strong {
+  color: #8e463d;
+}
+
+.ngo-learning-register {
+  gap: 14px;
+}
+
+.ngo-learning-register-heading {
+  align-items: center;
+}
+
+.ngo-learning-register-heading p {
+  margin: 5px 0 0;
+  color: #817989;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.ngo-learning-filters {
+  display: grid;
+  grid-template-columns: minmax(210px, 1.4fr) repeat(2, minmax(140px, 0.8fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #f0edf3;
+  border-radius: 10px;
+  background: #faf9fb;
+}
+
+.ngo-learning-filters:has(label:nth-child(4)) {
+  grid-template-columns: minmax(190px, 1.3fr) repeat(3, minmax(120px, 0.8fr));
+}
+
+.ngo-learning-filters label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  color: #554b60;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ngo-learning-filters input,
+.ngo-learning-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 39px;
+  padding: 8px 10px;
+  border: 1px solid #e1dbe6;
+  border-radius: 8px;
+  background: #fff;
+  color: #403648;
+  font: inherit;
+  font-size: 10px;
+}
+
+.ngo-learning-filters input:focus,
+.ngo-learning-filters select:focus {
+  border-color: var(--ngo-primary);
+  outline: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ngo-primary) 13%, transparent);
+}
+
+.ngo-learning-result-count {
+  margin: -4px 0 0;
+  color: #827a8b;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.ngo-learning-record-list {
+  display: grid;
+  gap: 10px;
+}
+
+.ngo-learning-record-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #e9e4ed;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.ngo-learning-record-card.is-overdue {
+  border-left: 3px solid #c96a64;
+}
+
+.ngo-learning-record-main {
+  display: grid;
+  flex: 1;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ngo-learning-project-label {
+  color: #8b8097;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.ngo-learning-record-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ngo-learning-record-heading h3 {
+  margin: 0;
+  color: #352c40;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ngo-learning-record-heading > .ngo-module-status {
+  flex: 0 0 auto;
+}
+
+.ngo-learning-record-main > p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: #756d7d;
+  font-size: 10px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ngo-learning-record-facts,
+.ngo-learning-action-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 12px;
+  color: #817989;
+  font-size: 9px;
+}
+
+.ngo-learning-action-badges {
+  justify-content: flex-end;
+}
+
+.ngo-learning-overdue-badge {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: #fff0ec;
+  color: #a2544c;
+  font-size: 9px;
+  font-weight: 750;
+}
+
+.ngo-learning-record-card > .ngo-module-secondary {
+  flex: 0 0 auto;
+}
+
+.ngo-learning-empty {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 32px 20px;
+  border: 1px dashed #d9cfe2;
+  border-radius: 12px;
+  background: #fcfbfd;
+  text-align: center;
+}
+
+.ngo-learning-empty > span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: #f1eafa;
+  color: var(--ngo-primary);
+  font-size: 18px;
+}
+
+.ngo-learning-empty strong {
+  color: #403648;
+  font-size: 12px;
+}
+
+.ngo-learning-empty p {
+  max-width: 430px;
+  margin: 0;
+  color: #827a8b;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.ngo-learning-field-hint {
+  color: #817a89;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.ngo-learning-boundary-note {
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid #e5deeb;
+  border-radius: 9px;
+  background: #faf8fc;
+  color: #71647f;
+  font-size: 9px;
+  line-height: 1.55;
+}
+
 .ngo-report-card {
   display: grid;
   gap: 10px;
@@ -1915,6 +2413,45 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .ngo-learning-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ngo-learning-analytics-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ngo-learning-analytics-card,
+  .ngo-learning-register {
+    padding: 16px;
+  }
+
+  .ngo-learning-filters,
+  .ngo-learning-filters:has(label:nth-child(4)) {
+    grid-template-columns: 1fr;
+  }
+
+  .ngo-learning-register-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ngo-learning-record-card {
+    flex-direction: column;
+  }
+
+  .ngo-learning-record-card > .ngo-module-secondary {
+    align-self: flex-start;
+  }
+
+  .ngo-learning-record-heading {
+    flex-direction: column;
+  }
+
+  .ngo-learning-action-badges {
+    justify-content: flex-start;
+  }
+
   .ngo-feedback-filters {
     grid-template-columns: 1fr;
   }
@@ -2029,9 +2566,15 @@
     grid-template-columns: 1fr;
   }
 
+  .ngo-learning-stat-grid {
+    grid-template-columns: 1fr;
+  }
+
   .ngo-indicator-health,
   .ngo-indicator-register,
-  .ngo-feedback-inbox {
+  .ngo-feedback-inbox,
+  .ngo-learning-analytics-card,
+  .ngo-learning-register {
     padding: 15px;
   }
 }

@@ -304,6 +304,53 @@ test('workspace managers can create records and audit them in the same tenant', 
   })
 })
 
+test('learning actions cannot link a review from a different project', async () => {
+  const projectId = '88888888-8888-4888-8888-888888888888'
+  const reviewId = '99999999-9999-4999-8999-999999999999'
+  const transactionQuery = async (sql) => {
+    if (sql.includes("SELECT details->>'projectId' AS \"projectId\"")) {
+      return { rows: [{ projectId }] }
+    }
+    if (sql.includes('SELECT 1 FROM organization_workspace_records')) {
+      return { rows: [{}], rowCount: 1 }
+    }
+    if (sql.startsWith('INSERT INTO organization_workspace_records')) {
+      assert.fail('Invalid action must not be inserted.')
+    }
+    return { rows: [], rowCount: 1 }
+  }
+  await withWorkspaceServer({
+    user: { id: 7 },
+    query: sessionQueries(),
+    transactionQuery,
+  }, async (origin) => {
+    const response = await fetch(
+      `${origin}/api/v1/organization/workspaces/${organizationA}/records/actions`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrf,
+        },
+        body: JSON.stringify({
+          title: 'Review follow-up',
+          status: 'open',
+          details: {
+            description: 'Complete an action from a different project review.',
+            reviewId,
+            assignee: 'Project owner',
+            dueDate: '2026-12-20',
+            priority: 'normal',
+          },
+        }),
+      },
+    )
+    const result = await response.json()
+    assert.equal(response.status, 400)
+    assert.match(result.error, /same project/)
+  })
+})
+
 test('assigned form submissions return idempotent receipts and reject changed retries', async () => {
   const formId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
   const assignmentId = 'ffffffff-ffff-4fff-8fff-ffffffffffff'

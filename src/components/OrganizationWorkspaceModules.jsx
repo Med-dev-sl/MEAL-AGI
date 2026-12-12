@@ -25,7 +25,7 @@ const moduleInfo = {
   },
   learning: {
     title: 'Learning reviews and actions',
-    description: 'Capture learning reviews and track follow-up actions.',
+    description: 'Review project learning and track follow-up actions with status and due-date analytics.',
   },
   people: {
     title: 'People and partners',
@@ -202,6 +202,8 @@ function WorkspaceModulePage({
   const [indicators, setIndicators] = useState([])
   const [indicatorError, setIndicatorError] = useState('')
   const [forms, setForms] = useState([])
+  const [learningReviews, setLearningReviews] = useState([])
+  const [learningActions, setLearningActions] = useState([])
   const [reportCounts, setReportCounts] = useState({})
   const [settings, setSettings] = useState(null)
   const [contacts, setContacts] = useState([])
@@ -227,13 +229,26 @@ function WorkspaceModulePage({
       setLoading(true)
       setError('')
       try {
-        if (['projects', 'forms', 'submissions', 'indicators', 'feedback', 'learning', 'people'].includes(section)) {
+        if (section === 'learning') {
+          const [reviewResult, actionResult, projectResult] = await Promise.all([
+            requestJson(`${path}/records/learning_reviews`),
+            requestJson(`${path}/records/actions`),
+            requestJson(`${path}/records/projects`),
+          ])
+          if (active) {
+            setLearningReviews(reviewResult.records)
+            setLearningActions(actionResult.records)
+            setProjects(projectResult.records)
+            setForms(reviewResult.records)
+            setRecords(subtab === 'actions' ? actionResult.records : reviewResult.records)
+          }
+        } else if (['projects', 'forms', 'submissions', 'indicators', 'feedback', 'people'].includes(section)) {
           const resourceType =
-            ['forms', 'learning', 'people'].includes(section) ? subtab : section
+            ['forms', 'people'].includes(section) ? subtab : section
           const result = await requestJson(`${path}/records/${resourceType}`)
           if (active) setRecords(result.records)
           if (
-            ['forms', 'submissions', 'indicators', 'feedback', 'learning'].includes(section)
+            ['forms', 'submissions', 'indicators', 'feedback'].includes(section)
           ) {
             const projectResult = await requestJson(`${path}/records/projects`)
             if (active) setProjects(projectResult.records)
@@ -258,10 +273,6 @@ function WorkspaceModulePage({
           if (resourceType === 'submissions') {
             const formsResult = await requestJson(`${path}/my/assigned-forms`)
             if (active) setForms(formsResult.forms)
-          }
-          if (section === 'learning' && subtab === 'actions') {
-            const reviewResult = await requestJson(`${path}/records/learning_reviews`)
-            if (active) setForms(reviewResult.records)
           }
         } else if (section === 'reports') {
           const result = await requestJson(`${path}/reports/summary`)
@@ -304,7 +315,18 @@ function WorkspaceModulePage({
       )
       setEditing(null)
       setNotice(record ? 'Changes saved.' : 'Record created.')
-      await loadRecords(resourceType)
+      if (section === 'learning') {
+        const [reviewResult, actionResult] = await Promise.all([
+          requestJson(`${path}/records/learning_reviews`),
+          requestJson(`${path}/records/actions`),
+        ])
+        setLearningReviews(reviewResult.records)
+        setLearningActions(actionResult.records)
+        setForms(reviewResult.records)
+        setRecords(resourceType === 'actions' ? actionResult.records : reviewResult.records)
+      } else {
+        await loadRecords(resourceType)
+      }
       if (section === 'reports') {
         const summary = await requestJson(`${path}/reports/summary`)
         setReportCounts(summary.counts)
@@ -623,6 +645,23 @@ function WorkspaceModulePage({
             onCancel={() => setEditing(null)}
             onSave={(payload) => saveRecord(resourceType, payload, editingRecord)}
           />
+      ) : editing?.kind === 'record' && resourceType === 'learning_reviews' ? (
+          <LearningReviewForm
+            projects={projects}
+            record={editingRecord}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={(payload) => saveRecord(resourceType, payload, editingRecord)}
+          />
+      ) : editing?.kind === 'record' && resourceType === 'actions' ? (
+          <LearningActionForm
+            projects={projects}
+            reviews={forms}
+            record={editingRecord}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={(payload) => saveRecord(resourceType, payload, editingRecord)}
+          />
       ) : editing?.kind === 'record' ? (
           <WorkspaceRecordForm
             indicators={indicators}
@@ -669,7 +708,23 @@ function WorkspaceModulePage({
           onCreate={() => setEditing({ kind: 'record', record: null })}
         />
       )}
-      {!editing && !['indicators', 'feedback'].includes(section) && (
+      {!editing && section === 'learning' && (
+        <LearningWorkspace
+          activeTab={subtab}
+          actions={learningActions}
+          canManage={canManage}
+          key={subtab}
+          projects={projects}
+          reviews={learningReviews}
+          onCreate={() => setEditing({ kind: 'record', record: null })}
+          onEdit={(record) => {
+            setEditing({ kind: 'record', record })
+            setError('')
+            setNotice('')
+          }}
+        />
+      )}
+      {!editing && !['indicators', 'feedback', 'learning'].includes(section) && (
         <RecordList
           canManage={canManage}
           records={recordsForCurrent}
@@ -1066,6 +1121,531 @@ function FeedbackPortfolio({ records, projects, canManage, onEdit, onCreate }) {
   )
 }
 
+function LearningReviewForm({ record, projects, saving, onCancel, onSave }) {
+  const [title, setTitle] = useState(record?.title ?? '')
+  const [status, setStatus] = useState(record?.status ?? 'planned')
+  const [details, setDetails] = useState(() => ({
+    projectId: '',
+    reviewedOn: '',
+    summary: '',
+    participants: '',
+    ...(record?.details ?? {}),
+  }))
+
+  function updateDetail(key, value) {
+    setDetails((current) => ({ ...current, [key]: value }))
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    onSave({
+      title,
+      status,
+      details: {
+        projectId: details.projectId || null,
+        reviewedOn: details.reviewedOn || null,
+        summary: details.summary,
+        participants: details.participants,
+      },
+    })
+  }
+
+  return (
+    <form className="ngo-module-card ngo-module-form ngo-form-builder ngo-learning-form" onSubmit={submit}>
+      <header className="ngo-form-builder-header">
+        <div>
+          <span className="ngo-form-kicker">LEARNING CYCLE · {record ? 'EDITING' : 'NEW REVIEW'}</span>
+          <h2>{record ? 'Update learning review' : 'Plan a learning review'}</h2>
+          <p>Set a project and review date, then record the learning summary when the discussion is complete.</p>
+        </div>
+        <span className={`ngo-module-status is-${status}`}>{labelize(status)}</span>
+      </header>
+      {projects.length === 0 && (
+        <p className="ngo-learning-boundary-note">Create or get access to a project before setting up a project learning review.</p>
+      )}
+      <section className="ngo-form-details-card">
+        <div className="ngo-form-step-heading">
+          <span className="ngo-form-step-number">01</span>
+          <div>
+            <h3>Review setup</h3>
+            <p>Keep this record tied to a project and a clear review date.</p>
+          </div>
+        </div>
+        <div className="ngo-form-details-grid">
+          <label className="ngo-form-field-wide">Review title
+            <input maxLength="160" onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Q4 community health review" required value={title} />
+            <small className="ngo-learning-field-hint">Use a simple title that identifies the review period or milestone.</small>
+          </label>
+          <label>Project
+            <select onChange={(event) => updateDetail('projectId', event.target.value)} required value={details.projectId ?? ''}>
+              <option value="">Select a project</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+            <small className="ngo-learning-field-hint">Choose the project this review relates to.</small>
+          </label>
+          <label>Review date
+            <input onChange={(event) => updateDetail('reviewedOn', event.target.value)} required type="date" value={details.reviewedOn ?? ''} />
+            <small className="ngo-learning-field-hint">The date the review is planned for or took place.</small>
+          </label>
+          <label>Review status
+            <select onChange={(event) => setStatus(event.target.value)} value={status}>
+              {statusChoices.learning_reviews.filter((value) => value !== 'archived').map((value) => (
+                <option key={value} value={value}>{labelize(value)}</option>
+              ))}
+            </select>
+            <small className="ngo-learning-field-hint">This workspace currently supports Planned and Completed review statuses.</small>
+          </label>
+          <label>Participants <span className="ngo-form-optional">Optional</span>
+            <textarea maxLength="1000" onChange={(event) => updateDetail('participants', event.target.value)} placeholder="Add participant names or roles only when appropriate." rows="3" value={details.participants ?? ''} />
+            <small className="ngo-learning-field-hint">Avoid sensitive personal information; access follows the workspace’s project permissions.</small>
+          </label>
+          <label className="ngo-form-field-wide">Learning summary <span className="ngo-form-optional">Optional</span>
+            <textarea maxLength="5000" onChange={(event) => updateDetail('summary', event.target.value)} placeholder="What did the team observe? What worked, what was difficult, and what remains uncertain?" rows="5" value={details.summary ?? ''} />
+            <small className="ngo-learning-field-hint">Separate observed evidence from interpretation. Do not claim causal impact unless supported by an appropriate evaluation.</small>
+          </label>
+        </div>
+      </section>
+      <p className="ngo-learning-boundary-note">
+        Evidence snapshots, agenda templates, structured findings, decisions, approval, and brief export are not part of this current review record.
+      </p>
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving || projects.length === 0} type="submit">{saving ? 'Saving…' : record ? 'Save review' : 'Create review'}</button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function LearningActionForm({ record, projects, reviews, saving, onCancel, onSave }) {
+  const [title, setTitle] = useState(record?.title ?? '')
+  const [status, setStatus] = useState(record?.status ?? 'open')
+  const [details, setDetails] = useState(() => ({
+    description: '',
+    projectId: '',
+    reviewId: '',
+    assignee: '',
+    dueDate: '',
+    priority: 'normal',
+    ...(record?.details ?? {}),
+  }))
+
+  function updateDetail(key, value) {
+    setDetails((current) => ({ ...current, [key]: value }))
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    onSave({
+      title,
+      status,
+      details: {
+        description: details.description,
+        projectId: details.projectId || null,
+        reviewId: details.reviewId || null,
+        assignee: details.assignee,
+        dueDate: details.dueDate || null,
+        priority: details.priority,
+      },
+    })
+  }
+
+  return (
+    <form className="ngo-module-card ngo-module-form ngo-form-builder ngo-learning-form" onSubmit={submit}>
+      <header className="ngo-form-builder-header">
+        <div>
+          <span className="ngo-form-kicker">FOLLOW-UP · {record ? 'EDITING' : 'NEW ACTION'}</span>
+          <h2>{record ? 'Update follow-up action' : 'Create a follow-up action'}</h2>
+          <p>Make the next step specific, assign an accountable owner, and set a due date.</p>
+        </div>
+        <span className={`ngo-module-status is-${status}`}>{labelize(status)}</span>
+      </header>
+      {projects.length === 0 && (
+        <p className="ngo-learning-boundary-note">Create or get access to a project before assigning a follow-up action.</p>
+      )}
+      <section className="ngo-form-details-card">
+        <div className="ngo-form-step-heading">
+          <span className="ngo-form-step-number">01</span>
+          <div>
+            <h3>Action details</h3>
+            <p>Link the work to a project or a learning review where possible.</p>
+          </div>
+        </div>
+        <div className="ngo-form-details-grid">
+          <label className="ngo-form-field-wide">Action title
+            <input maxLength="160" onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Validate water-point maintenance schedule" required value={title} />
+            <small className="ngo-learning-field-hint">Start with a clear action verb and describe the expected result.</small>
+          </label>
+          <label className="ngo-form-field-wide">Action description
+            <textarea maxLength="3000" onChange={(event) => updateDetail('description', event.target.value)} placeholder="Add the steps or context needed to complete this action." rows="4" value={details.description ?? ''} />
+            <small className="ngo-learning-field-hint">Keep the action focused on follow-up work, not sensitive review discussion.</small>
+          </label>
+          <label>Project
+            <select
+              onChange={(event) => {
+                const projectId = event.target.value
+                updateDetail('projectId', projectId)
+                if (
+                  details.reviewId &&
+                  reviews.find((review) => review.id === details.reviewId)?.details.projectId !== projectId
+                ) {
+                  updateDetail('reviewId', '')
+                }
+              }}
+              required
+              value={details.projectId ?? ''}
+            >
+              <option value="">Select a project</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+            <small className="ngo-learning-field-hint">Project scope controls which project team can access this action.</small>
+          </label>
+          <label>Linked learning review <span className="ngo-form-optional">Optional</span>
+            <select onChange={(event) => updateDetail('reviewId', event.target.value)} value={details.reviewId ?? ''}>
+              <option value="">Not linked to a review</option>
+              {reviews
+                .filter((review) => !details.projectId || review.details.projectId === details.projectId)
+                .map((review) => <option key={review.id} value={review.id}>{review.title}</option>)}
+            </select>
+            <small className="ngo-learning-field-hint">Choose a review from this project, or leave unlinked.</small>
+          </label>
+          <label>Action owner
+            <input maxLength="120" onChange={(event) => updateDetail('assignee', event.target.value)} placeholder="Enter the responsible team member" required value={details.assignee ?? ''} />
+            <small className="ngo-learning-field-hint">Owner is recorded as text in this version; assignment notifications are not available.</small>
+          </label>
+          <label>Due date
+            <input onChange={(event) => updateDetail('dueDate', event.target.value)} required type="date" value={details.dueDate ?? ''} />
+            <small className="ngo-learning-field-hint">Use a date the owner and team have agreed.</small>
+          </label>
+          <label>Priority
+            <select onChange={(event) => updateDetail('priority', event.target.value)} value={details.priority ?? 'normal'}>
+              {feedbackPriorities.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <small className="ngo-learning-field-hint">Priority is for visibility and does not trigger an automatic reminder.</small>
+          </label>
+          <label>Status
+            <select onChange={(event) => setStatus(event.target.value)} value={status}>
+              {statusChoices.actions.filter((value) => value !== 'archived').map((value) => (
+                <option key={value} value={value}>{labelize(value)}</option>
+              ))}
+            </select>
+            <small className="ngo-learning-field-hint">Use Blocked when progress needs attention; mark Completed when finished.</small>
+          </label>
+        </div>
+      </section>
+      <p className="ngo-learning-boundary-note">
+        Progress notes, completion evidence, reassignment history, reminders, and cancellation reasons are not yet stored by this action record.
+      </p>
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving || projects.length === 0} type="submit">{saving ? 'Saving…' : record ? 'Save action' : 'Create action'}</button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function LearningWorkspace({ activeTab, reviews, actions, projects, canManage, onCreate, onEdit }) {
+  const today = localDateString()
+  const activeActions = actions.filter((action) => action.status !== 'completed' && action.status !== 'archived')
+  const overdueActions = activeActions.filter((action) => action.details.dueDate && action.details.dueDate < today)
+  const completedReviews = reviews.filter((review) => review.status === 'completed').length
+  const plannedReviews = reviews.filter((review) => review.status === 'planned').length
+  const projectNames = new Map(projects.map((project) => [project.id, project.title]))
+  const isActionsTab = activeTab === 'actions'
+  const currentRecords = isActionsTab ? actions : reviews
+  const [search, setSearch] = useState('')
+  const [projectFilter, setProjectFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [priorityFilter, setPriorityFilter] = useState('')
+  const filteredRecords = currentRecords.filter((record) => {
+    const details = record.details
+    const searchText = isActionsTab
+      ? [record.title, details.description, details.assignee, projectNames.get(details.projectId)]
+      : [record.title, details.summary, projectNames.get(details.projectId)]
+    return (
+      (!search.trim() || searchText.some((value) => String(value ?? '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))) &&
+      (!projectFilter || details.projectId === projectFilter) &&
+      (!statusFilter || record.status === statusFilter) &&
+      (!priorityFilter || details.priority === priorityFilter)
+    )
+  })
+
+  return (
+    <div className="ngo-learning-workspace">
+      <p className="ngo-learning-scope-note">Analytics use the review and action records available to your workspace role.</p>
+      <section aria-label="Learning and action statistics" className="ngo-learning-stat-grid">
+        <LearningStatCard icon="◷" label="Planned reviews" value={plannedReviews} tone="amber" />
+        <LearningStatCard icon="✓" label="Completed reviews" value={completedReviews} tone="green" />
+        <LearningStatCard icon="↗" label="Active actions" value={activeActions.length} tone="blue" />
+        <LearningStatCard icon="!" label="Overdue actions" value={overdueActions.length} tone="rose" />
+      </section>
+
+      <section className="ngo-learning-analytics-grid">
+        <article className="ngo-learning-analytics-card">
+          <div className="ngo-learning-card-heading">
+            <div>
+              <span className="ngo-indicator-section-label">REVIEW ACTIVITY</span>
+              <h2>Reviews by month</h2>
+            </div>
+            <span className="ngo-learning-chart-context">By scheduled/review date</span>
+          </div>
+          <LearningReviewChart reviews={reviews} />
+          <p className="ngo-learning-chart-note">Counts reflect review records and do not measure program impact.</p>
+        </article>
+        <article className="ngo-learning-analytics-card">
+          <div className="ngo-learning-card-heading">
+            <div>
+              <span className="ngo-indicator-section-label">ACTION FOLLOW-THROUGH</span>
+              <h2>Action status</h2>
+            </div>
+            <span className="ngo-learning-total">{actions.length} total</span>
+          </div>
+          <LearningActionStatusChart actions={actions} />
+          <div className="ngo-learning-overdue-callout">
+            <span aria-hidden="true">!</span>
+            <p><strong>{overdueActions.length} overdue</strong> {overdueActions.length === 1 ? 'action needs' : 'actions need'} attention based on its due date and current status.</p>
+          </div>
+        </article>
+      </section>
+
+      <section aria-labelledby="ngo-learning-register-title" className="ngo-learning-register">
+        <header className="ngo-learning-register-heading">
+          <div>
+            <span className="ngo-indicator-section-label">{isActionsTab ? 'FOLLOW-THROUGH' : 'REFLECTION CYCLE'}</span>
+            <h2 id="ngo-learning-register-title">{isActionsTab ? 'Action register' : 'Learning review register'}</h2>
+            <p>{isActionsTab ? 'Track owners, due dates, and current action status.' : 'Plan project reflections and retain concise learning summaries.'}</p>
+          </div>
+          {canManage && (
+            <button className="ngo-module-primary" onClick={onCreate} type="button">
+              {isActionsTab ? '+ Add action' : '+ Plan review'}
+            </button>
+          )}
+        </header>
+        <div className="ngo-learning-filters">
+          <label className="ngo-learning-search">Search
+            <input onChange={(event) => setSearch(event.target.value)} placeholder={isActionsTab ? 'Search title, owner, or project' : 'Search title, summary, or project'} type="search" value={search} />
+          </label>
+          <label>Project
+            <select onChange={(event) => setProjectFilter(event.target.value)} value={projectFilter}>
+              <option value="">All projects</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+          </label>
+          <label>Status
+            <select onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
+              <option value="">All statuses</option>
+              {(isActionsTab ? statusChoices.actions : statusChoices.learning_reviews)
+                .filter((value) => value !== 'archived')
+                .map((status) => <option key={status} value={status}>{labelize(status)}</option>)}
+            </select>
+          </label>
+          {isActionsTab && (
+            <label>Priority
+              <select onChange={(event) => setPriorityFilter(event.target.value)} value={priorityFilter}>
+                <option value="">All priorities</option>
+                {feedbackPriorities.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        <p className="ngo-learning-result-count">{filteredRecords.length} of {currentRecords.length} records</p>
+        {filteredRecords.length ? (
+          <div className="ngo-learning-record-list">
+            {filteredRecords.map((record) => (
+              isActionsTab ? (
+                <LearningActionCard
+                  key={record.id}
+                  action={record}
+                  projectName={projectNames.get(record.details.projectId) ?? 'Project not linked'}
+                  review={reviews.find((item) => item.id === record.details.reviewId)}
+                  canManage={canManage}
+                  onEdit={onEdit}
+                />
+              ) : (
+                <LearningReviewCard
+                  key={record.id}
+                  review={record}
+                  projectName={projectNames.get(record.details.projectId) ?? 'Project not linked'}
+                  canManage={canManage}
+                  onEdit={onEdit}
+                />
+              )
+            ))}
+          </div>
+        ) : (
+          <div className="ngo-learning-empty">
+            <span aria-hidden="true">{isActionsTab ? '↗' : '◷'}</span>
+            <strong>{currentRecords.length ? 'No records match these filters' : isActionsTab ? 'No follow-up actions yet' : 'No learning reviews yet'}</strong>
+            <p>
+              {currentRecords.length
+                ? 'Change or clear a filter to see other records.'
+                : isActionsTab
+                  ? 'Create a focused action with an owner and due date to carry learning into practice.'
+                  : 'Plan a project review to capture observations, questions, and lessons.'}
+            </p>
+            {canManage && currentRecords.length === 0 && (
+              <button className="ngo-module-secondary" onClick={onCreate} type="button">{isActionsTab ? 'Create an action' : 'Plan a review'}</button>
+            )}
+          </div>
+        )}
+      </section>
+      {!canManage && <p className="ngo-module-muted">This section is read-only for your workspace role.</p>}
+    </div>
+  )
+}
+
+function LearningStatCard({ icon, label, value, tone }) {
+  return (
+    <article className={`ngo-learning-stat-card is-${tone}`}>
+      <span aria-hidden="true">{icon}</span>
+      <div><small>{label}</small><strong>{value}</strong></div>
+    </article>
+  )
+}
+
+function LearningReviewChart({ reviews }) {
+  const now = new Date()
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1)
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+    return {
+      key,
+      label: date.toLocaleDateString(undefined, { month: 'short' }),
+      count: reviews.filter((review) => review.details.reviewedOn?.slice(0, 7) === key).length,
+    }
+  })
+  const maxCount = Math.max(...months.map((month) => month.count), 1)
+  const chartHeight = 126
+  const chartTop = 12
+  const barWidth = 38
+  const chartWidth = 600
+  const gap = (chartWidth - barWidth * months.length) / (months.length + 1)
+
+  return (
+    <div className="ngo-learning-chart">
+      <svg
+        aria-label={`Learning reviews by month for the last six months: ${months.map((month) => `${month.label} ${month.count}`).join(', ')}`}
+        className="ngo-learning-review-svg"
+        preserveAspectRatio="none"
+        role="img"
+        viewBox="0 0 600 160"
+      >
+        {[0, 0.5, 1].map((fraction) => {
+          const y = chartTop + chartHeight * fraction
+          return <line className="ngo-learning-chart-gridline" key={fraction} x1="0" x2="600" y1={y} y2={y} />
+        })}
+        {months.map((month, index) => {
+          const height = month.count ? Math.max(4, (month.count / maxCount) * chartHeight) : 0
+          const x = gap + index * (barWidth + gap)
+          return (
+            <g key={month.key}>
+              <title>{`${month.label}: ${month.count} ${month.count === 1 ? 'review' : 'reviews'}`}</title>
+              <rect
+                className="ngo-learning-chart-bar"
+                height={height}
+                rx="6"
+                width={barWidth}
+                x={x}
+                y={chartTop + chartHeight - height}
+              />
+              <text className="ngo-learning-chart-value" textAnchor="middle" x={x + barWidth / 2} y={chartTop + chartHeight - height - 7}>
+                {month.count || ''}
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+      <div aria-hidden="true" className="ngo-learning-chart-labels">
+        {months.map((month) => <span key={month.key}>{month.label}</span>)}
+      </div>
+      {!reviews.length && <p className="ngo-learning-chart-empty">Review counts will appear here as reviews are scheduled.</p>}
+    </div>
+  )
+}
+
+function LearningActionStatusChart({ actions }) {
+  const statuses = statusChoices.actions.filter((status) => status !== 'archived')
+  const counts = Object.fromEntries(statuses.map((status) => [
+    status,
+    actions.filter((action) => action.status === status).length,
+  ]))
+  const colorByStatus = {
+    open: 'is-open',
+    in_progress: 'is-in-progress',
+    blocked: 'is-blocked',
+    completed: 'is-completed',
+  }
+
+  return (
+    <div className="ngo-learning-action-chart">
+      <div
+        aria-label={statuses.map((status) => `${labelize(status)}: ${counts[status]}`).join(', ')}
+        className="ngo-learning-status-bar"
+        role="img"
+      >
+        {statuses.map((status) => counts[status] > 0 && (
+          <span className={colorByStatus[status]} key={status} style={{ flexGrow: counts[status] }} />
+        ))}
+      </div>
+      <div className="ngo-learning-status-legend">
+        {statuses.map((status) => (
+          <span key={status}>
+            <i className={colorByStatus[status]} />
+            {labelize(status)}
+            <strong>{counts[status]}</strong>
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function LearningReviewCard({ review, projectName, canManage, onEdit }) {
+  return (
+    <article className="ngo-learning-record-card">
+      <div className="ngo-learning-record-main">
+        <span className="ngo-learning-project-label">{projectName}</span>
+        <div className="ngo-learning-record-heading">
+          <h3>{review.title}</h3>
+          <span className={`ngo-module-status is-${review.status}`}>{labelize(review.status)}</span>
+        </div>
+        <p>{review.details.summary || 'No learning summary recorded yet.'}</p>
+        <div className="ngo-learning-record-facts">
+          <span>Review date · {formatIndicatorDate(review.details.reviewedOn)}</span>
+          {review.details.participants && <span>Participants · {review.details.participants}</span>}
+        </div>
+      </div>
+      {canManage && <button className="ngo-module-secondary" onClick={() => onEdit(review)} type="button">Edit review</button>}
+    </article>
+  )
+}
+
+function LearningActionCard({ action, projectName, review, canManage, onEdit }) {
+  const dueDate = action.details.dueDate
+  const today = localDateString()
+  const overdue = dueDate && dueDate < today && !['completed', 'archived'].includes(action.status)
+  return (
+    <article className={`ngo-learning-record-card${overdue ? ' is-overdue' : ''}`}>
+      <div className="ngo-learning-record-main">
+        <span className="ngo-learning-project-label">{projectName}{review ? ` · ${review.title}` : ''}</span>
+        <div className="ngo-learning-record-heading">
+          <h3>{action.title}</h3>
+          <div className="ngo-learning-action-badges">
+            <span className={`ngo-module-status is-${action.status}`}>{labelize(action.status)}</span>
+            <span className={`ngo-feedback-priority is-${action.details.priority ?? 'normal'}`}>{labelize(action.details.priority ?? 'normal')} priority</span>
+            {overdue && <span className="ngo-learning-overdue-badge">Overdue</span>}
+          </div>
+        </div>
+        <p>{action.details.description || 'No additional action details.'}</p>
+        <div className="ngo-learning-record-facts">
+          <span>Owner · {action.details.assignee || 'Not assigned'}</span>
+          <span>Due · {formatIndicatorDate(dueDate)}</span>
+        </div>
+      </div>
+      {canManage && <button className="ngo-module-secondary" onClick={() => onEdit(action)} type="button">Edit action</button>}
+    </article>
+  )
+}
+
 function IndicatorPortfolio({ indicators, projects, workspace, canManage, onEdit }) {
   const [search, setSearch] = useState('')
   const [projectFilter, setProjectFilter] = useState('')
@@ -1326,6 +1906,13 @@ function formatIndicatorDate(value) {
   const dateValue = String(value).slice(0, 10)
   const date = new Date(`${dateValue}T00:00:00`)
   return Number.isNaN(date.getTime()) ? 'not recorded' : date.toLocaleDateString()
+}
+
+function localDateString(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 function buildIndicatorNarrative(indicators) {

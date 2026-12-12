@@ -197,6 +197,22 @@ async function assertReference(client, organizationId, resourceType, recordId, l
   }
 }
 
+async function assertActionReviewProject(client, organizationId, details) {
+  if (!details?.reviewId) return
+  const { rows } = await client.query(
+    `SELECT details->>'projectId' AS "projectId"
+     FROM organization_workspace_records
+     WHERE organization_id = $1 AND resource_type = 'learning_reviews'
+       AND id = $2 AND status <> 'archived'`,
+    [organizationId, details.reviewId],
+  )
+  if (rows[0]?.projectId !== details.projectId) {
+    throw new WorkspaceInputError(
+      'The linked learning review must belong to the same project as this action.',
+    )
+  }
+}
+
 async function requireProjectRecordWrite(client, workspace, resourceType, details) {
   const projectId = details?.projectId
   if (!projectId) {
@@ -2387,6 +2403,13 @@ router.post(
         normalized.details.reviewId,
         'Learning review',
       )
+      if (resourceType === 'actions') {
+        await assertActionReviewProject(
+          client,
+          request.workspace.id,
+          normalized.details,
+        )
+      }
       if (
         ['forms', 'indicators', 'learning_reviews', 'actions'].includes(resourceType)
       ) {
@@ -2704,6 +2727,13 @@ router.patch(
         normalized.details.reviewId,
         'Learning review',
       )
+      if (resourceType === 'actions') {
+        await assertActionReviewProject(
+          client,
+          request.workspace.id,
+          normalized.details,
+        )
+      }
       if (resourceType === 'forms') {
         normalized.details.schemaVersion = current.details.schemaVersion ?? 1
         const { rowCount } = await client.query(

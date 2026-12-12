@@ -170,9 +170,43 @@ test('submission reviews support approval, correction, and rejection decisions',
 test('feedback is confidential by default', () => {
   const feedback = validateWorkspaceRecord('feedback', {
     title: 'Water access',
-    details: { message: 'A new water point is needed.' },
+    details: {
+      message: 'A new water point is needed.',
+      category: 'request',
+      receivedOn: '2026-12-12',
+      channel: 'community_meeting',
+      location: 'West ward',
+      language: 'Swahili',
+      priority: 'high',
+    },
   })
   assert.equal(feedback.details.confidential, true)
+  assert.equal(feedback.details.category, 'request')
+  assert.equal(feedback.details.receivedOn, '2026-12-12')
+  assert.equal(feedback.details.channel, 'community_meeting')
+  assert.equal(feedback.details.location, 'West ward')
+  assert.equal(feedback.details.language, 'Swahili')
+  assert.equal(feedback.details.priority, 'high')
+})
+
+test('feedback rejects unsupported channel, priority, and date values', () => {
+  const valid = {
+    title: 'Water access',
+    details: { message: 'A new water point is needed.' },
+  }
+  for (const [field, value] of [
+    ['channel', 'social_media'],
+    ['priority', 'critical'],
+    ['receivedOn', '2026-02-30'],
+  ]) {
+    assert.throws(
+      () => validateWorkspaceRecord('feedback', {
+        ...valid,
+        details: { ...valid.details, [field]: value },
+      }),
+      WorkspaceInputError,
+    )
+  }
 })
 
 test('projects require unique-code-ready metadata, an accountable lead, and a location decision', () => {

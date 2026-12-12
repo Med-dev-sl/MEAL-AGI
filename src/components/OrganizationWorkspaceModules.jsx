@@ -21,7 +21,7 @@ const moduleInfo = {
   },
   feedback: {
     title: 'Feedback',
-    description: 'Record confidential feedback and follow its resolution.',
+    description: 'Record and triage feedback, track its status, and review project context. Restricted case handling is not yet available.',
   },
   learning: {
     title: 'Learning reviews and actions',
@@ -82,10 +82,15 @@ const textFields = {
     ['lastMeasuredOn', 'Last measured date', 'date'],
   ],
   feedback: [
-    ['category', 'Category', 'choice', ['suggestion', 'complaint', 'question', 'safeguarding', 'other']],
+    ['category', 'Feedback type', 'choice', ['question', 'complaint', 'suggestion', 'request', 'appreciation', 'other']],
     ['projectId', 'Project', 'project'],
-    ['message', 'Feedback', 'textarea'],
-    ['confidential', 'Confidential feedback', 'checkbox'],
+    ['receivedOn', 'Date received', 'date'],
+    ['channel', 'Received through', 'choice', ['in_person', 'phone', 'community_meeting', 'partner_report', 'paper', 'other']],
+    ['location', 'Location or area', 'text'],
+    ['language', 'Language', 'text'],
+    ['priority', 'Priority', 'choice', ['low', 'normal', 'high', 'urgent']],
+    ['message', 'Feedback summary', 'textarea'],
+    ['confidential', 'Mark as confidential', 'checkbox'],
   ],
   learning_reviews: [
     ['projectId', 'Project', 'project'],
@@ -151,7 +156,17 @@ function emptyDetails(resourceType) {
         fields: [{ key: 'question_1', label: '', type: 'short_text', required: true, options: [] }],
       }
     : resourceType === 'feedback'
-      ? { category: 'other', projectId: '', message: '', confidential: true }
+      ? {
+          category: 'other',
+          projectId: '',
+          receivedOn: new Date().toISOString().slice(0, 10),
+          channel: 'other',
+          location: '',
+          language: '',
+          priority: 'normal',
+          message: '',
+          confidential: true,
+        }
       : {}
 }
 
@@ -551,7 +566,7 @@ function WorkspaceModulePage({
         title={title}
         description={description}
         action={
-          createAllowed && !editing
+          createAllowed && !editing && section !== 'feedback'
             ? <button className="ngo-module-primary" onClick={() => setEditing({ kind: resourceType === 'submissions' ? 'submission' : 'record', record: null })} type="button">+ Add {resourceLabel(resourceType)}</button>
             : null
         }
@@ -600,6 +615,14 @@ function WorkspaceModulePage({
             onCancel={() => setEditing(null)}
             onSave={(payload) => saveRecord(resourceType, payload, editingRecord)}
           />
+      ) : editing?.kind === 'record' && resourceType === 'feedback' ? (
+          <FeedbackRecordForm
+            projects={projects}
+            record={editingRecord}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={(payload) => saveRecord(resourceType, payload, editingRecord)}
+          />
       ) : editing?.kind === 'record' ? (
           <WorkspaceRecordForm
             indicators={indicators}
@@ -625,6 +648,7 @@ function WorkspaceModulePage({
           canManage={canManage}
           indicators={recordsForCurrent}
           projects={projects}
+          workspace={workspace}
           onEdit={(record) => {
             setEditing({ kind: 'record', record })
             setError('')
@@ -632,7 +656,20 @@ function WorkspaceModulePage({
           }}
         />
       )}
-      {!editing && section !== 'indicators' && (
+      {!editing && section === 'feedback' && (
+        <FeedbackPortfolio
+          canManage={canManage}
+          projects={projects}
+          records={recordsForCurrent}
+          onEdit={(record) => {
+            setEditing({ kind: 'record', record })
+            setError('')
+            setNotice('')
+          }}
+          onCreate={() => setEditing({ kind: 'record', record: null })}
+        />
+      )}
+      {!editing && !['indicators', 'feedback'].includes(section) && (
         <RecordList
           canManage={canManage}
           records={recordsForCurrent}
@@ -720,10 +757,323 @@ function ModuleHeader({ title, description, action }) {
   )
 }
 
-function IndicatorPortfolio({ indicators, projects, canManage, onEdit }) {
+const feedbackCategories = [
+  ['question', 'Question'],
+  ['complaint', 'Complaint'],
+  ['suggestion', 'Suggestion'],
+  ['request', 'Request'],
+  ['appreciation', 'Appreciation'],
+  ['safeguarding', 'Safeguarding concern · referral only'],
+  ['other', 'Other'],
+]
+
+const feedbackChannels = [
+  ['in_person', 'In person'],
+  ['phone', 'Phone'],
+  ['community_meeting', 'Community meeting'],
+  ['partner_report', 'Partner report'],
+  ['paper', 'Paper form'],
+  ['other', 'Other'],
+]
+
+const feedbackPriorities = [
+  ['low', 'Low'],
+  ['normal', 'Normal'],
+  ['high', 'High'],
+  ['urgent', 'Urgent'],
+]
+
+function FeedbackRecordForm({ record, projects, saving, onCancel, onSave }) {
+  const [title, setTitle] = useState(record?.title ?? '')
+  const [status, setStatus] = useState(record?.status ?? 'open')
+  const [details, setDetails] = useState(() => ({
+    category: 'other',
+    projectId: '',
+    receivedOn: new Date().toISOString().slice(0, 10),
+    channel: 'other',
+    location: '',
+    language: '',
+    priority: 'normal',
+    message: '',
+    confidential: true,
+    ...(record?.details ?? {}),
+  }))
+
+  function updateDetail(key, value) {
+    setDetails((current) => ({ ...current, [key]: value }))
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    onSave({
+      title,
+      status,
+      details: {
+        category: details.category,
+        projectId: details.projectId || null,
+        receivedOn: details.receivedOn || null,
+        channel: details.channel,
+        location: details.location,
+        language: details.language,
+        priority: details.priority,
+        message: details.message,
+        confidential: details.confidential,
+      },
+    })
+  }
+
+  return (
+    <form className="ngo-module-card ngo-module-form ngo-form-builder ngo-feedback-form" onSubmit={submit}>
+      <header className="ngo-form-builder-header">
+        <div>
+          <span className="ngo-form-kicker">FEEDBACK INTAKE · {record ? 'EDITING' : 'NEW CASE'}</span>
+          <h2>{record ? 'Update feedback record' : 'Record feedback'}</h2>
+          <p>Capture the minimum information needed to review and follow up on feedback.</p>
+        </div>
+        <span className={`ngo-module-status is-${status}`}>{labelize(status)}</span>
+      </header>
+
+      <p className="ngo-feedback-safety-notice" role="note">
+        <strong>Privacy and safeguarding:</strong> The confidential flag does not create restricted, case-level access in this version. Do not enter names, contact details, precise household locations, or sensitive safeguarding narratives. For an urgent or safeguarding concern, follow your organization’s approved referral process and record only the minimum non-identifying referral note here.
+      </p>
+
+      <section className="ngo-form-details-card">
+        <div className="ngo-form-step-heading">
+          <span className="ngo-form-step-number">01</span>
+          <div>
+            <h3>Feedback details</h3>
+            <p>Use a brief subject and a de-identified summary.</p>
+          </div>
+        </div>
+        <div className="ngo-form-details-grid">
+          <label className="ngo-form-field-wide">Subject
+            <input maxLength="160" onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Request for additional water-point maintenance" required value={title} />
+            <small className="ngo-indicator-field-hint">Use a short, non-identifying description. Avoid names or sensitive allegation details.</small>
+          </label>
+          <label>Feedback type
+            <select onChange={(event) => updateDetail('category', event.target.value)} value={details.category}>
+              {feedbackCategories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <small className="ngo-indicator-field-hint">Choose the main reason for the feedback.</small>
+          </label>
+          <label>Project <span className="ngo-form-optional">Optional</span>
+            <select onChange={(event) => updateDetail('projectId', event.target.value)} value={details.projectId ?? ''}>
+              <option value="">Not linked to a project</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+            <small className="ngo-indicator-field-hint">Link only when the project is known and appropriate.</small>
+          </label>
+          <label>Received on
+            <input onChange={(event) => updateDetail('receivedOn', event.target.value)} required type="date" value={details.receivedOn ?? ''} />
+            <small className="ngo-indicator-field-hint">When the organization received this feedback.</small>
+          </label>
+          <label>Received through
+            <select onChange={(event) => updateDetail('channel', event.target.value)} value={details.channel ?? 'other'}>
+              {feedbackChannels.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <small className="ngo-indicator-field-hint">The original channel, not the staff member recording it.</small>
+          </label>
+          <label>Location or area <span className="ngo-form-optional">Optional</span>
+            <input maxLength="200" onChange={(event) => updateDetail('location', event.target.value)} placeholder="e.g. West ward" value={details.location ?? ''} />
+            <small className="ngo-indicator-field-hint">Use a broad area only; do not enter a household address or precise location.</small>
+          </label>
+          <label>Language <span className="ngo-form-optional">Optional</span>
+            <input maxLength="35" onChange={(event) => updateDetail('language', event.target.value)} placeholder="e.g. Swahili" value={details.language ?? ''} />
+            <small className="ngo-indicator-field-hint">Language used by the person providing feedback, if known.</small>
+          </label>
+          <label>Priority
+            <select onChange={(event) => updateDetail('priority', event.target.value)} value={details.priority ?? 'normal'}>
+              {feedbackPriorities.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <small className="ngo-indicator-field-hint">Staff-assessed follow-up priority; this does not trigger an escalation.</small>
+          </label>
+          <label>Status
+            <select onChange={(event) => setStatus(event.target.value)} value={status}>
+              {statusChoices.feedback.map((value) => <option key={value} value={value}>{labelize(value)}</option>)}
+            </select>
+            <small className="ngo-indicator-field-hint">Use Open for new feedback, In review while being handled, and Resolved when action is complete.</small>
+          </label>
+          <label className="ngo-form-field-wide">De-identified feedback summary
+            <textarea maxLength="5000" onChange={(event) => updateDetail('message', event.target.value)} placeholder="Record the issue or request in brief, neutral terms. Remove names and unnecessary personal details." required rows="5" value={details.message ?? ''} />
+            <small className="ngo-indicator-field-hint">Keep the summary factual and minimal. Do not include contact details, identifying case notes, or restricted information.</small>
+          </label>
+          <label className="ngo-module-checkbox ngo-feedback-confidential-toggle">
+            <input checked={details.confidential === true} onChange={(event) => updateDetail('confidential', event.target.checked)} type="checkbox" />
+            Mark as confidential
+          </label>
+          <p className="ngo-indicator-field-hint ngo-feedback-confidential-hint">This marker is visible to users who can access the record; it is not an access-control setting.</p>
+        </div>
+      </section>
+
+      <div className="ngo-module-toolbar">
+        <button className="ngo-module-primary" disabled={saving} type="submit">
+          {saving ? 'Saving…' : record ? 'Save changes' : 'Save feedback'}
+        </button>
+        <button className="ngo-module-secondary" onClick={onCancel} type="button">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+function FeedbackPortfolio({ records, projects, canManage, onEdit, onCreate }) {
   const [search, setSearch] = useState('')
   const [projectFilter, setProjectFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [expandedId, setExpandedId] = useState('')
+  const projectNames = new Map(projects.map((project) => [project.id, project.title]))
+  const counts = Object.fromEntries(
+    statusChoices.feedback.map((status) => [
+      status,
+      records.filter((record) => record.status === status).length,
+    ]),
+  )
+  const visibleRecords = records.filter((record) => {
+    const projectName = projectNames.get(record.details.projectId) ?? ''
+    const terms = [record.title, record.details.category, record.details.channel, record.details.location, projectName]
+    return (
+      (!search.trim() || terms.some((term) => String(term ?? '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))) &&
+      (!projectFilter || record.details.projectId === projectFilter) &&
+      (!statusFilter || record.status === statusFilter) &&
+      (!categoryFilter || record.details.category === categoryFilter)
+    )
+  })
+
+  return (
+    <div className="ngo-feedback-portfolio">
+      <div className="ngo-feedback-overview">
+        <article className="ngo-feedback-stat-card is-purple">
+          <span aria-hidden="true">✉</span><div><small>Feedback in inbox</small><strong>{records.length}</strong></div>
+        </article>
+        <article className="ngo-feedback-stat-card is-amber">
+          <span aria-hidden="true">◷</span><div><small>Open</small><strong>{counts.open ?? 0}</strong></div>
+        </article>
+        <article className="ngo-feedback-stat-card is-blue">
+          <span aria-hidden="true">↗</span><div><small>In review</small><strong>{counts.in_review ?? 0}</strong></div>
+        </article>
+        <article className="ngo-feedback-stat-card is-green">
+          <span aria-hidden="true">✓</span><div><small>Resolved</small><strong>{counts.resolved ?? 0}</strong></div>
+        </article>
+      </div>
+
+      <aside className="ngo-feedback-safety-notice ngo-feedback-access-notice" role="note">
+        <strong>Before using this for sensitive cases:</strong> this inbox does not yet provide restricted safeguarding permissions, case assignment, safe-contact management, response timelines, or public intake. The current “confidential” field is a label, not a security boundary. Do not use this module to store sensitive case details.
+      </aside>
+
+      <section aria-labelledby="ngo-feedback-inbox-title" className="ngo-feedback-inbox">
+        <header className="ngo-feedback-inbox-heading">
+          <div>
+            <span className="ngo-indicator-section-label">ACCOUNTABILITY</span>
+            <h2 id="ngo-feedback-inbox-title">Feedback inbox</h2>
+            <p>Search and filter the feedback records available to your workspace role.</p>
+          </div>
+          <button className="ngo-module-primary" onClick={onCreate} type="button">+ Record feedback</button>
+        </header>
+        <div className="ngo-feedback-filters">
+          <label className="ngo-feedback-search">Search
+            <input onChange={(event) => setSearch(event.target.value)} placeholder="Subject, category, channel, or project" type="search" value={search} />
+          </label>
+          <label>Project
+            <select onChange={(event) => setProjectFilter(event.target.value)} value={projectFilter}>
+              <option value="">All projects</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+            </select>
+          </label>
+          <label>Status
+            <select onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
+              <option value="">All statuses</option>
+              {statusChoices.feedback.map((status) => <option key={status} value={status}>{labelize(status)}</option>)}
+            </select>
+          </label>
+          <label>Feedback type
+            <select onChange={(event) => setCategoryFilter(event.target.value)} value={categoryFilter}>
+              <option value="">All types</option>
+              {feedbackCategories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="ngo-feedback-result-count">{visibleRecords.length} of {records.length} records</div>
+        {visibleRecords.length ? (
+          <div className="ngo-feedback-case-list">
+            {visibleRecords.map((record) => {
+              const details = record.details
+              const isExpanded = expandedId === record.id
+              return (
+                <article className="ngo-feedback-case" key={record.id}>
+                  <div className="ngo-feedback-case-main">
+                    <div className="ngo-feedback-case-heading">
+                      <div>
+                        <span className="ngo-feedback-case-meta">{projectNames.get(details.projectId) ?? 'Organization-wide'} · {labelize(details.category)}</span>
+                        <h3>{record.title}</h3>
+                      </div>
+                      <div className="ngo-feedback-case-badges">
+                        <span className={`ngo-module-status is-${record.status}`}>{labelize(record.status)}</span>
+                        <span className={`ngo-feedback-priority is-${details.priority ?? 'normal'}`}>{labelize(details.priority ?? 'normal')} priority</span>
+                        {details.confidential && <span className="ngo-feedback-confidential-badge">Marked confidential</span>}
+                      </div>
+                    </div>
+                    <div className="ngo-feedback-case-facts">
+                      <span>{formatIndicatorDate(details.receivedOn)}</span>
+                      <span>{labelize(details.channel || 'other')}</span>
+                      {details.location && <span>{details.location}</span>}
+                    </div>
+                    {isExpanded && (
+                      <div className="ngo-feedback-case-detail">
+                        <p>{details.message || 'No feedback summary recorded.'}</p>
+                        {details.language && <small>Language: {details.language}</small>}
+                      </div>
+                    )}
+                  </div>
+                  <div className="ngo-feedback-case-actions">
+                    <button
+                      aria-expanded={isExpanded}
+                      className="ngo-module-secondary"
+                      onClick={() => setExpandedId(isExpanded ? '' : record.id)}
+                      type="button"
+                    >
+                      {isExpanded ? 'Hide summary' : 'View summary'}
+                    </button>
+                    {canManage && (
+                      <button className="ngo-module-secondary" onClick={() => onEdit(record)} type="button">Edit</button>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="ngo-module-card ngo-module-empty">
+            <strong>{records.length ? 'No feedback matches these filters' : 'No feedback has been recorded yet'}</strong>
+            <span>{records.length ? 'Clear or adjust filters to see other records.' : 'Record feedback received through a meeting, phone call, partner report, paper, or in-person conversation.'}</span>
+            {(search || projectFilter || statusFilter || categoryFilter) && (
+              <button
+                className="ngo-module-secondary"
+                onClick={() => {
+                  setSearch('')
+                  setProjectFilter('')
+                  setStatusFilter('')
+                  setCategoryFilter('')
+                }}
+                type="button"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function IndicatorPortfolio({ indicators, projects, workspace, canManage, onEdit }) {
+  const [search, setSearch] = useState('')
+  const [projectFilter, setProjectFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [aiReviewOpen, setAiReviewOpen] = useState(false)
+  const canUseAi =
+    workspace.contactType === 'owner' &&
+    workspace.entitlements?.ai_assisted_draft_briefs === true
   const projectNames = new Map(projects.map((project) => [project.id, project.title]))
   const statusCounts = Object.fromEntries(
     statusChoices.indicators.map((status) => [
@@ -814,6 +1164,34 @@ function IndicatorPortfolio({ indicators, projects, canManage, onEdit }) {
           <p className="ngo-indicator-health-empty">Add indicators to see a portfolio status summary.</p>
         )}
       </section>
+
+      {canUseAi && (
+        <section className="ngo-indicator-ai-launch">
+          <div className="ngo-indicator-ai-launch-copy">
+            <span className="ngo-indicator-ai-mark" aria-hidden="true">✦</span>
+            <div>
+              <span className="ngo-indicator-section-label">GOVERNED AI ASSISTANCE</span>
+              <h2>Review the indicator portfolio</h2>
+              <p>Prepare a draft finding from the recorded measures. Check the context and approve it before anything is sent.</p>
+            </div>
+            <button
+              aria-expanded={aiReviewOpen}
+              className="ngo-module-secondary"
+              onClick={() => setAiReviewOpen((open) => !open)}
+              type="button"
+            >
+              {aiReviewOpen ? 'Close AI review' : 'Open AI review'}
+            </button>
+          </div>
+          {aiReviewOpen && (
+            <IndicatorAiReview
+              aiOptedIn={workspace.aiOptedIn === true}
+              indicators={indicators}
+              organizationId={workspace.id}
+            />
+          )}
+        </section>
+      )}
 
       <section aria-labelledby="ngo-indicator-register-title" className="ngo-indicator-register">
         <div className="ngo-indicator-register-heading">
@@ -950,6 +1328,141 @@ function formatIndicatorDate(value) {
   return Number.isNaN(date.getTime()) ? 'not recorded' : date.toLocaleDateString()
 }
 
+function buildIndicatorNarrative(indicators) {
+  const lines = [
+    `Indicator portfolio snapshot: ${indicators.length} measures. Values and statuses are reported as recorded; no time series or indicator direction is provided.`,
+  ]
+  let length = lines[0].length
+  let included = 0
+
+  for (const indicator of indicators) {
+    const details = indicator.details
+    const definition = String(details.definition ?? '').trim()
+    const line = [
+      `- ${String(indicator.title ?? 'Untitled indicator').slice(0, 160)}`,
+      `status: ${labelize(indicator.status)}`,
+      `baseline: ${formatIndicatorValue(details.baseline, details.unit)}`,
+      `latest actual: ${formatIndicatorValue(details.currentValue, details.unit)}`,
+      `target: ${formatIndicatorValue(details.target, details.unit)}`,
+      `frequency: ${details.frequency || 'not set'}`,
+      definition && `definition: ${definition.slice(0, 120)}${definition.length > 120 ? '...' : ''}`,
+    ].filter(Boolean).join(' | ')
+    if (length + line.length + 1 > 1850) {
+      lines.push(`[${indicators.length - included} additional indicator records omitted due to the 2,000-character limit.]`)
+      break
+    }
+    lines.push(line)
+    length += line.length + 1
+    included += 1
+  }
+
+  return lines.join('\n')
+}
+
+function IndicatorAiReview({ aiOptedIn, indicators, organizationId }) {
+  const [narrative, setNarrative] = useState(() => buildIndicatorNarrative(indicators))
+  const [confirmed, setConfirmed] = useState(false)
+  const [output, setOutput] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function generateDraft(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setOutput(null)
+    try {
+      const token = await csrfToken()
+      const result = await requestJson('/api/v1/organization/ai-inference', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        body: JSON.stringify({
+          organizationId,
+          taskType: 'draft_finding',
+          narrative,
+          confirmApprovedNarrative: confirmed,
+        }),
+      })
+      setOutput(result.output)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="ngo-indicator-ai">
+      <div className="ngo-indicator-ai-description">
+        <p>Uses the approved local AI model to draft a finding from the indicator context below. It does not calculate progress or change indicator records. Review and verify every result.</p>
+        <ul>
+          <li>Only the text below is sent, and only after you select Generate.</li>
+          <li>Remove names, direct identifiers, safeguarding details, and restricted information.</li>
+          <li>AI output is an unverified draft and is not saved to the portfolio.</li>
+        </ul>
+        {!aiOptedIn && (
+          <p className="ngo-module-notice">
+            AI processing is not enabled for this workspace. Review its policy and opt in from the{' '}
+            <a href="/organization/ai-assistant">AI assistant settings</a>.
+          </p>
+        )}
+        {indicators.length === 0 && (
+          <p className="ngo-module-muted">Add an indicator before preparing a portfolio finding.</p>
+        )}
+      </div>
+      {error && <p className="ngo-inline-error" role="alert">{error}</p>}
+      <form className="ngo-indicator-ai-form" onSubmit={generateDraft}>
+        <label>
+          Portfolio context
+          <textarea
+            maxLength={2000}
+            onChange={(event) => {
+              setNarrative(event.target.value)
+              setConfirmed(false)
+              setOutput(null)
+            }}
+            placeholder="Add or edit aggregate indicator context for the AI review."
+            required
+            rows={7}
+            value={narrative}
+          />
+          <small className="ngo-indicator-field-hint">
+            Edit this draft to include only information approved for AI processing. Maximum 2,000 characters.
+          </small>
+        </label>
+        <label className="ngo-module-checkbox">
+          <input
+            checked={confirmed}
+            onChange={(event) => setConfirmed(event.target.checked)}
+            type="checkbox"
+          />
+          I confirm this context is approved for AI processing and excludes restricted or identifying information.
+        </label>
+        <button
+          className="ngo-module-primary"
+          disabled={!aiOptedIn || !confirmed || busy || indicators.length === 0}
+          type="submit"
+        >
+          {busy ? 'Processing locally…' : 'Generate portfolio finding'}
+        </button>
+      </form>
+      {output && (
+        <section aria-live="polite" className="ngo-indicator-ai-output">
+          <h3>AI draft finding · human review required</h3>
+          {output.finding && <p>{output.finding}</p>}
+          {output.sources?.length > 0 && (
+            <div>
+              <strong>References from the submitted context</strong>
+              <ul>{output.sources.map((source, index) => <li key={`${source}-${index}`}>{source}</li>)}</ul>
+            </div>
+          )}
+          <p>Verify this finding against source records before using it. It has not been added to the indicator portfolio.</p>
+        </section>
+      )}
+    </div>
+  )
+}
+
 function IndicatorRecordForm({ record, projects, saving, onCancel, onSave }) {
   const [title, setTitle] = useState(record?.title ?? '')
   const [status, setStatus] = useState(record?.status ?? 'on_track')
@@ -1013,15 +1526,18 @@ function IndicatorRecordForm({ record, projects, saving, onCancel, onSave }) {
         <div className="ngo-form-details-grid">
           <label className="ngo-form-field-wide">Indicator name
             <input maxLength="160" onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Households with access to safe water" required value={title} />
+            <small className="ngo-indicator-field-hint">Use a concise measure name that identifies the outcome or service being tracked.</small>
           </label>
           <label>Project <span className="ngo-form-optional">Optional</span>
             <select onChange={(event) => updateDetail('projectId', event.target.value)} value={details.projectId ?? ''}>
               <option value="">Organization-wide</option>
               {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
             </select>
+            <small className="ngo-indicator-field-hint">Choose a project, or leave organization-wide for a shared measure.</small>
           </label>
           <label className="ngo-form-field-wide">Operational definition
             <textarea maxLength="4000" onChange={(event) => updateDetail('definition', event.target.value)} placeholder="Explain what is counted, who is included, and any exclusions." rows="4" value={details.definition ?? ''} />
+            <small className="ngo-indicator-field-hint">Explain the counting rule, population, and exclusions. For a percentage, define both numerator and denominator.</small>
           </label>
         </div>
       </section>
@@ -1037,6 +1553,7 @@ function IndicatorRecordForm({ record, projects, saving, onCancel, onSave }) {
         <div className="ngo-form-details-grid">
           <label>Unit of measure
             <input maxLength="80" onChange={(event) => updateDetail('unit', event.target.value)} placeholder="e.g. households, people, %" required value={details.unit ?? ''} />
+            <small className="ngo-indicator-field-hint">Keep the same unit for baseline, latest actual, and target.</small>
           </label>
           <label>Reporting frequency
             <input list="ngo-indicator-frequency-options" maxLength="80" onChange={(event) => updateDetail('frequency', event.target.value)} placeholder="e.g. Quarterly" value={details.frequency ?? ''} />
@@ -1045,12 +1562,15 @@ function IndicatorRecordForm({ record, projects, saving, onCancel, onSave }) {
                 <option key={frequency} value={frequency} />
               ))}
             </datalist>
+            <small className="ngo-indicator-field-hint">How often the team expects to measure and report this indicator.</small>
           </label>
           <label>Baseline value <span className="ngo-form-optional">Optional</span>
             <input onChange={(event) => updateNumber('baseline', event.target.value)} step="any" type="number" value={details.baseline ?? ''} />
+            <small className="ngo-indicator-field-hint">Starting reference value, recorded in the selected unit.</small>
           </label>
           <label>Target value <span className="ngo-form-optional">Optional</span>
             <input onChange={(event) => updateNumber('target', event.target.value)} step="any" type="number" value={details.target ?? ''} />
+            <small className="ngo-indicator-field-hint">Intended value in the same unit; progress is not calculated automatically.</small>
           </label>
         </div>
       </section>
@@ -1066,9 +1586,11 @@ function IndicatorRecordForm({ record, projects, saving, onCancel, onSave }) {
         <div className="ngo-form-details-grid">
           <label>Current actual <span className="ngo-form-optional">Optional</span>
             <input onChange={(event) => updateNumber('currentValue', event.target.value)} step="any" type="number" value={details.currentValue ?? ''} />
+            <small className="ngo-indicator-field-hint">Most recent aggregate value available for this indicator.</small>
           </label>
           <label>Measured on <span className="ngo-form-optional">Optional</span>
             <input onChange={(event) => updateDetail('lastMeasuredOn', event.target.value)} type="date" value={details.lastMeasuredOn ?? ''} />
+            <small className="ngo-indicator-field-hint">Date the current actual was measured, not the date it was entered.</small>
           </label>
           <label>Status
             <select onChange={(event) => setStatus(event.target.value)} value={status}>
@@ -1076,6 +1598,7 @@ function IndicatorRecordForm({ record, projects, saving, onCancel, onSave }) {
                 <option key={value} value={value}>{labelize(value)}</option>
               ))}
             </select>
+            <small className="ngo-indicator-field-hint">Set the team's assessed status; it is not inferred from the numeric values.</small>
           </label>
           <p className="ngo-indicator-privacy-note">
             Store aggregated values here. Individual respondent records belong in their assigned form submissions.

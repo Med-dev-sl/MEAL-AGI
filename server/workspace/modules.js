@@ -378,7 +378,17 @@ const recordDefinitions = {
     defaultStatus: 'on_track',
   },
   feedback: {
-    fields: ['projectId', 'category', 'message', 'confidential'],
+    fields: [
+      'projectId',
+      'category',
+      'message',
+      'confidential',
+      'receivedOn',
+      'channel',
+      'location',
+      'language',
+      'priority',
+    ],
     statuses: ['open', 'in_review', 'resolved', 'archived'],
     defaultStatus: 'open',
   },
@@ -588,10 +598,25 @@ export function validateWorkspaceRecord(
         category: readChoice(
           detailsInput.category,
           'Feedback category',
-          ['suggestion', 'complaint', 'question', 'safeguarding', 'other'],
+          ['suggestion', 'complaint', 'question', 'request', 'appreciation', 'safeguarding', 'other'],
           'other',
         ),
         message: readText(detailsInput.message, 'Feedback', 5000, { required: true }),
+        receivedOn: readDate(detailsInput.receivedOn, 'Date received'),
+        channel: readChoice(
+          detailsInput.channel,
+          'Feedback channel',
+          ['in_person', 'phone', 'community_meeting', 'partner_report', 'paper', 'other'],
+          'other',
+        ),
+        location: readText(detailsInput.location, 'Location or area', 200),
+        language: readText(detailsInput.language, 'Language', 35),
+        priority: readChoice(
+          detailsInput.priority,
+          'Feedback priority',
+          ['low', 'normal', 'high', 'urgent'],
+          'normal',
+        ),
         confidential:
           detailsInput.confidential === undefined ? true : detailsInput.confidential,
       }

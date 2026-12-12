@@ -3027,7 +3027,15 @@ router.get(
       ],
       submissions: ['title', 'status', 'formTitle', 'qualityStatus', 'createdAt'],
       indicators: ['title', 'status', 'unit', 'baseline', 'target', 'currentValue'],
-      feedback: ['title', 'status', 'category', 'confidential'],
+      feedback: [
+        'title',
+        'status',
+        'category',
+        'confidential',
+        'receivedOn',
+        'channel',
+        'priority',
+      ],
       actions: ['title', 'status', 'assignee', 'dueDate', 'priority'],
     }[resourceType]
     const lines = [

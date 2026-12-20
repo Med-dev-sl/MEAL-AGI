@@ -357,8 +357,9 @@ The web workspace collects submissions online. The Expo field app in
 drafts for assignments explicitly enabled for offline use, and idempotent
 receipt-based sync. Offline caching is limited to standard-sensitivity forms.
 The field app requires an iOS or Android native development/production build
-with SQLCipher enabled; Expo Go is not supported. Reports are counts and fixed
-CSV summaries rather than a configurable report builder.
+with SQLCipher enabled; Expo Go is not supported.
+NGO narrative reports are created in the web workspace Reports module described
+below, not in the field app.
 People and partners are directory records, not account invitations. Logo
 changes and contact management remain with the platform administrator. The
 organization contact-email check remains an entry point; active workspace
@@ -398,6 +399,50 @@ requires the platform toolchain (Xcode for iOS, Android Studio/SDK for Android).
 Expo Go: it does not include this app's SQLCipher-enabled SQLite build.
 Before release, apply database migration 023 and validate encrypted storage,
 offline capture, and sync receipts on physical iOS and Android devices.
+
+### NGO reports module
+
+The Reports module in the NGO workspace provides a searchable report library,
+role-based review, versioned templates, background exports, and optional
+AI-assisted drafting. Workspace owners (organization and MEAL administrators),
+project managers, report authors, reviewers, and read-only viewers see reports
+for projects they are authorized to access.
+
+Built-in starter templates cover monthly learning briefs, project progress
+reports, and indicator summaries. Workspace owners can copy a starter template
+and customize its sections, permitted evidence source types, and ordering.
+Template changes save a new version; existing reports keep the template version
+recorded when they were created. Reports capture the selected evidence snapshot
+and its source update dates, and flag stale source records.
+
+Reports follow a `draft → in review → approved` lifecycle, with `returned` and
+`archived` states. A reviewer other than the author records a review decision
+and comments. Editing an approved report creates a new draft version instead of
+overwriting the approved version, so approved exports remain reproducible. All
+report creation, submission, review decisions, approvals, archiving, template
+customization, and export events are written to workspace audit history.
+
+When the assigned plan includes `advanced_exports`, the Export center generates
+approved report snapshots as PDF, editable DOCX, or CSV, and indicator tables
+or other authorized workspace record tables as CSV or XLSX. Exports run as
+background jobs with progress, failure, and retry states, expire after 24
+hours, and recheck workspace permissions and plan entitlement when downloaded.
+The preview lists included fields and warnings before queueing. Allowed fields
+are whitelisted per table; restricted feedback narratives, safeguarding
+details, direct identifiers, raw submission answers, internal review comments,
+and small-cell aggregations are excluded. Data table exports are capped at
+10,000 rows per selection and record requester, scope, format, timestamp, job
+status, and download events. Migration `028_ngo_report_exports` adds the export
+job store; migration `027_ngo_reporting` adds report templates, reports,
+immutable versions, and reviews.
+
+Optional AI drafting is available inside the report editor when the workspace
+plan includes AI-assisted draft briefs and the existing organization AI policy,
+opt-in, provider, and owner checks pass. The author confirms the section
+contains only approved narrative and aggregate evidence; the AI produces a
+labeled draft with source notes that the author can edit, insert, or discard.
+AI drafting cannot submit, approve, publish, or send a report, and manual
+reporting works when AI is disabled or unavailable.
 
 ## Deployment: Vercel frontend + Render API
 

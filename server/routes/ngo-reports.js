@@ -5,6 +5,19 @@ import { pool } from '../db/pool.js'
 import { getOrganizationPlanAccess } from '../plans/access.js'
 import { WorkspaceInputError } from '../workspace/modules.js'
 import {
+  DATASET_EXPORT_FORMATS,
+  DATASET_RESOURCE_TYPES,
+  DATASET_WARNINGS,
+  MAX_DATASET_ROWS,
+  REPORT_EXPORT_FORMATS,
+  REPORT_WARNINGS,
+  ReportExportError,
+  countDatasetRecords,
+  enqueueReportExport,
+  getDatasetFields,
+} from '../reports/export-jobs.js'
+import {
+  WorkspaceRequestError,
   attachWorkspace,
   requireProjectAccess,
   withTransaction,
@@ -21,6 +34,14 @@ const sourceTypes = new Set([
   'learning_reviews',
   'actions',
 ])
+const templateReportTypes = new Set([
+  'project_progress',
+  'monthly_learning',
+  'indicator_summary',
+])
+const templateSectionIdPattern = /^[a-z][a-z0-9_]{0,39}$/
+const templateKeyPattern = /^[a-z0-9][a-z0-9_-]{0,63}$/
+const templateSectionKinds = new Set(['narrative', 'evidence'])
 
 class ReportRequestError extends Error {
   constructor(message, status) {
@@ -39,6 +60,10 @@ function route(handler) {
         return
       }
       if (error instanceof ReportRequestError) {
+        response.status(error.status).json({ error: error.message })
+        return
+      }
+      if (error instanceof ReportExportError || error instanceof WorkspaceRequestError) {
         response.status(error.status).json({ error: error.message })
         return
       }
@@ -84,6 +109,266 @@ function canEditReport(request, membership, report) {
 function canReviewReport(request, membership) {
   return isReportManager(request, membership) ||
     membership?.projectRole === 'reviewer'
+}
+
+function isWorkspaceReportAdmin(request) {
+  return request.workspace.isManager ||
+    ['organization_admin', 'meal_admin'].includes(request.workspace.workspaceRole)
+}
+
+function canManageTemplates(request) {
+  return isWorkspaceReportAdmin(request)
+}
+
+function requireTemplateManager(request) {
+  if (!canManageTemplates(request)) {
+    throw new ReportRequestError('Workspace owner permission is required to customize report templates.', 403)
+  }
+}
+
+async function requireAdvancedExports(request) {
+  const { entitlements } = await getOrganizationPlanAccess(
+    pool,
+    request.workspace.id,
+  )
+  if (entitlements.advanced_exports !== true) {
+    throw new ReportRequestError('This workspace plan does not include report exports.', 403)
+  }
+}
+
+function truncate(value, maxLength = 200) {
+  return String(value).slice(0, maxLength)
+}
+
+function labelize(value) {
+  return String(value ?? '').replaceAll('_', ' ')
+}
+
+function parseScopeInput(input = {}) {
+  const scope = {}
+  if (input.projectId !== undefined && input.projectId !== null && input.projectId !== '') {
+    if (typeof input.projectId !== 'string' || !uuidPattern.test(input.projectId)) {
+      throw new WorkspaceInputError('Choose a valid project for the export.')
+    }
+    scope.projectId = input.projectId
+  }
+  if (input.periodStart !== undefined && input.periodStart !== null && input.periodStart !== '') {
+    scope.periodStart = validateDate(input.periodStart, 'Period start')
+  }
+  if (input.periodEnd !== undefined && input.periodEnd !== null && input.periodEnd !== '') {
+    scope.periodEnd = validateDate(input.periodEnd, 'Period end')
+  }
+  if (scope.periodStart && scope.periodEnd && scope.periodEnd < scope.periodStart) {
+    throw new WorkspaceInputError('Period end must be on or after period start.')
+  }
+  return scope
+}
+
+async function requireDatasetExportAccess(client, request, resourceType, scope) {
+  if (!DATASET_RESOURCE_TYPES[resourceType]) {
+    throw new ReportExportError('Choose a supported data table to export.', 400)
+  }
+  if (isWorkspaceReportAdmin(request)) return
+  if (!scope.projectId) {
+    throw new ReportExportError(
+      'Choose an assigned project to export data. Workspace owners can export across all projects.',
+      403,
+    )
+  }
+  const membership = await requireProjectAccess(
+    client,
+    request.workspace,
+    scope.projectId,
+  )
+  if (!['project_manager', 'meal_admin'].includes(membership?.projectRole)) {
+    throw new ReportExportError('Project manager permission is required to export project data.', 403)
+  }
+}
+
+function validateTemplatePayload(body, fallback) {
+  const allowedKeys = new Set([
+    'sourceTemplateId',
+    'name',
+    'templateKey',
+    'reportType',
+    'sections',
+    'sourceTypes',
+  ])
+  if (Object.keys(body).some((key) => !allowedKeys.has(key))) {
+    throw new WorkspaceInputError('Report template contains an unsupported field.')
+  }
+  const name = body.name === undefined
+    ? fallback?.name
+    : typeof body.name === 'string'
+      ? body.name.trim()
+      : ''
+  if (!name || name.length > 120) {
+    throw new WorkspaceInputError('Template name must be between 1 and 120 characters.')
+  }
+  const reportType = body.reportType === undefined
+    ? fallback?.reportType
+    : body.reportType
+  if (!templateReportTypes.has(reportType)) {
+    throw new WorkspaceInputError('Choose a supported report type for the template.')
+  }
+  const allowedSourceTypes = body.sourceTypes === undefined
+    ? fallback?.sourceTypes
+    : body.sourceTypes
+  if (
+    !Array.isArray(allowedSourceTypes) ||
+    !allowedSourceTypes.length ||
+    allowedSourceTypes.length > sourceTypes.size ||
+    allowedSourceTypes.some((type) => !sourceTypes.has(type)) ||
+    new Set(allowedSourceTypes).size !== allowedSourceTypes.length
+  ) {
+    throw new WorkspaceInputError('Choose at least one permitted evidence source type.')
+  }
+  const rawSections = body.sections === undefined
+    ? fallback?.sections
+    : body.sections
+  if (!Array.isArray(rawSections) || !rawSections.length || rawSections.length > 20) {
+    throw new WorkspaceInputError('A report template must contain between 1 and 20 sections.')
+  }
+  const seenIds = new Set()
+  const sections = rawSections.map((section) => {
+    if (!section || typeof section !== 'object' || Array.isArray(section)) {
+      throw new WorkspaceInputError('Each template section must be an object.')
+    }
+    const sectionKeys = new Set(['id', 'title', 'kind', 'required', 'sourceTypes'])
+    if (Object.keys(section).some((key) => !sectionKeys.has(key))) {
+      throw new WorkspaceInputError('A template section contains an unsupported field.')
+    }
+    if (typeof section.id !== 'string' || !templateSectionIdPattern.test(section.id)) {
+      throw new WorkspaceInputError('Section identifiers must use lowercase letters, numbers, and underscores.')
+    }
+    if (seenIds.has(section.id)) {
+      throw new WorkspaceInputError('Section identifiers must be unique within a template.')
+    }
+    seenIds.add(section.id)
+    const title = typeof section.title === 'string' ? section.title.trim() : ''
+    if (!title || title.length > 120) {
+      throw new WorkspaceInputError('Section titles must be between 1 and 120 characters.')
+    }
+    if (!templateSectionKinds.has(section.kind)) {
+      throw new WorkspaceInputError('Section kind must be narrative or evidence.')
+    }
+    if (section.required !== undefined && typeof section.required !== 'boolean') {
+      throw new WorkspaceInputError('Section required flag must be true or false.')
+    }
+    const normalized = {
+      id: section.id,
+      title,
+      kind: section.kind,
+      required: section.required === true,
+    }
+    if (section.kind === 'evidence') {
+      if (
+        !Array.isArray(section.sourceTypes) ||
+        !section.sourceTypes.length ||
+        section.sourceTypes.some(
+          (type) => !sourceTypes.has(type) || !allowedSourceTypes.includes(type),
+        ) ||
+        new Set(section.sourceTypes).size !== section.sourceTypes.length
+      ) {
+        throw new WorkspaceInputError(
+          'Evidence sections must select permitted source types included in the template.',
+        )
+      }
+      normalized.sourceTypes = [...section.sourceTypes]
+    } else if (section.sourceTypes !== undefined) {
+      throw new WorkspaceInputError('Narrative sections do not accept source types.')
+    }
+    return normalized
+  })
+  return { name, reportType, sourceTypes: [...allowedSourceTypes], sections }
+}
+
+function mapTemplate(row) {
+  return {
+    id: row.id,
+    organizationId: row.organizationId ?? null,
+    templateKey: row.templateKey,
+    name: row.name,
+    reportType: row.reportType,
+    version: row.version,
+    sections: row.sections,
+    sourceTypes: row.sourceTypes,
+  }
+}
+
+function exportSelectColumns() {
+  return `job.id::TEXT AS id, job.organization_id::TEXT AS "organizationId",
+    job.export_kind AS kind, job.report_id::TEXT AS "reportId",
+    job.report_version_id::TEXT AS "reportVersionId",
+    job.resource_type AS "resourceType", job.format, job.status,
+    job.progress, job.scope_json AS scope, job.fields_json AS fields,
+    job.file_name AS "fileName", job.content_type AS "contentType",
+    job.file_size AS "fileSize", (job.file_data IS NOT NULL) AS "hasFile",
+    job.error_message AS "errorMessage", job.attempts,
+    job.requested_by AS "requestedBy", requester.email AS "requestedByEmail",
+    job.requested_at AS "requestedAt", job.started_at AS "startedAt",
+    job.completed_at AS "completedAt", job.expires_at AS "expiresAt"`
+}
+
+function mapExportJob(row) {
+  const expired = Boolean(row.expiresAt && new Date(row.expiresAt) <= new Date())
+  const status = row.status === 'completed' && expired ? 'expired' : row.status
+  const downloadable = status === 'completed' && row.hasFile === true
+  return {
+    id: row.id,
+    kind: row.kind,
+    reportId: row.reportId ?? null,
+    reportVersionId: row.reportVersionId ?? null,
+    resourceType: row.resourceType ?? null,
+    format: row.format,
+    status,
+    progress: row.progress,
+    scope: row.scope ?? {},
+    fields: row.fields ?? [],
+    fileName: row.fileName ?? null,
+    contentType: row.contentType ?? null,
+    fileSize: row.fileSize ?? null,
+    error: status === 'failed' ? row.errorMessage : null,
+    attempts: row.attempts,
+    requestedBy: row.requestedBy ?? null,
+    requestedByEmail: row.requestedByEmail ?? null,
+    requestedAt: row.requestedAt,
+    startedAt: row.startedAt,
+    completedAt: row.completedAt,
+    expiresAt: row.expiresAt,
+    downloadable,
+    retryable: status === 'failed',
+    downloadUrl: downloadable
+      ? `/api/v1/organization/workspaces/${encodeURIComponent(row.organizationId)}/reports/exports/${row.id}/download`
+      : null,
+  }
+}
+
+async function loadExportJob(client, request, exportId, { lock = false } = {}) {
+  if (!uuidPattern.test(exportId)) {
+    throw new ReportExportError('Export was not found.', 404)
+  }
+  const { rows } = await client.query(
+    `SELECT ${exportSelectColumns()},
+        (job.file_data IS NOT NULL) AS "hasFileData", job.file_data AS "fileData"
+     FROM ngo_report_exports job
+     JOIN users requester ON requester.id = job.requested_by
+     WHERE job.organization_id = $1 AND job.id = $2
+     ${lock ? 'FOR UPDATE OF job' : ''}`,
+    [request.workspace.id, exportId],
+  )
+  const job = rows[0]
+  if (!job) throw new ReportExportError('Export was not found.', 404)
+  return job
+}
+
+function assertExportOwnerOrAdmin(request, job) {
+  if (
+    job.requestedBy !== request.workspace.userId &&
+    !isWorkspaceReportAdmin(request)
+  ) {
+    throw new ReportExportError('Export was not found.', 404)
+  }
 }
 
 function safeEvidence(row) {
@@ -262,16 +547,191 @@ router.get(
   '/:organizationId/reports/templates',
   route(async (request, response) => {
     const { rows } = await pool.query(
-      `SELECT id::TEXT AS id, template_key AS "templateKey", name,
+      `SELECT id::TEXT AS id, organization_id::TEXT AS "organizationId",
+          template_key AS "templateKey", name,
           report_type AS "reportType", version, sections_json AS sections,
           source_types AS "sourceTypes"
        FROM ngo_report_templates
        WHERE status = 'active'
          AND (organization_id IS NULL OR organization_id = $1)
-       ORDER BY organization_id NULLS FIRST, name`,
+       ORDER BY organization_id NULLS FIRST, name, version DESC`,
       [request.workspace.id],
     )
-    sendJson(response, 200, { templates: rows })
+    sendJson(response, 200, { templates: rows.map(mapTemplate) })
+  }),
+)
+
+router.post(
+  '/:organizationId/reports/templates',
+  requireCsrf,
+  route(async (request, response) => {
+    requireTemplateManager(request)
+    const body = request.body ?? {}
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      throw new WorkspaceInputError('Report template is invalid.')
+    }
+    let fallback = null
+    let sourceTemplateId = null
+    if (body.sourceTemplateId !== undefined && body.sourceTemplateId !== null && body.sourceTemplateId !== '') {
+      if (typeof body.sourceTemplateId !== 'string' || !uuidPattern.test(body.sourceTemplateId)) {
+        throw new WorkspaceInputError('Choose a valid template to copy.')
+      }
+      sourceTemplateId = body.sourceTemplateId
+    }
+    const validated = await withTransaction(async (client) => {
+      if (sourceTemplateId) {
+        const { rows } = await client.query(
+          `SELECT id::TEXT AS id, name, report_type AS "reportType",
+              version, sections_json AS sections, source_types AS "sourceTypes"
+           FROM ngo_report_templates
+           WHERE id = $1 AND status = 'active'
+             AND (organization_id IS NULL OR organization_id = $2)`,
+          [sourceTemplateId, request.workspace.id],
+        )
+        if (!rows[0]) {
+          throw new ReportRequestError('Source report template was not found.', 404)
+        }
+        fallback = rows[0]
+      }
+      const payload = validateTemplatePayload(body, fallback)
+      let templateKey
+      if (body.templateKey !== undefined && body.templateKey !== null && body.templateKey !== '') {
+        if (typeof body.templateKey !== 'string' || !templateKeyPattern.test(body.templateKey)) {
+          throw new WorkspaceInputError('Template key must use lowercase letters, numbers, dashes, or underscores.')
+        }
+        templateKey = body.templateKey
+        const { rowCount } = await client.query(
+          `SELECT 1 FROM ngo_report_templates
+           WHERE organization_id = $1 AND template_key = $2`,
+          [request.workspace.id, templateKey],
+        )
+        if (rowCount) {
+          throw new ReportRequestError('A custom template with this key already exists.', 409)
+        }
+      } else {
+        templateKey = `custom_${randomUUID().slice(0, 8)}`
+      }
+      const templateId = randomUUID()
+      await client.query(
+        `INSERT INTO ngo_report_templates
+          (id, organization_id, template_key, name, report_type, version,
+           sections_json, source_types, status, created_by)
+         VALUES ($1, $2, $3, $4, $5, 1, $6::JSONB, $7::JSONB, 'active', $8)`,
+        [
+          templateId,
+          request.workspace.id,
+          templateKey,
+          payload.name,
+          payload.reportType,
+          JSON.stringify(payload.sections),
+          JSON.stringify(payload.sourceTypes),
+          request.workspace.userId,
+        ],
+      )
+      await writeAudit(
+        client,
+        request,
+        'report.template_created',
+        'report_template',
+        templateId,
+        truncate(`Report template "${payload.name}" created.`),
+      )
+      const result = await client.query(
+        `SELECT id::TEXT AS id, organization_id::TEXT AS "organizationId",
+            template_key AS "templateKey", name,
+            report_type AS "reportType", version, sections_json AS sections,
+            source_types AS "sourceTypes"
+         FROM ngo_report_templates WHERE id = $1`,
+        [templateId],
+      )
+      return result.rows[0]
+    })
+    sendJson(response, 201, { template: mapTemplate(validated) })
+  }),
+)
+
+router.patch(
+  '/:organizationId/reports/templates/:templateId',
+  requireCsrf,
+  route(async (request, response) => {
+    requireTemplateManager(request)
+    const templateId = request.params.templateId
+    if (!uuidPattern.test(templateId)) {
+      throw new ReportRequestError('Custom template was not found.', 404)
+    }
+    const body = request.body ?? {}
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      throw new WorkspaceInputError('Report template is invalid.')
+    }
+    if (body.templateKey !== undefined || body.sourceTemplateId !== undefined) {
+      throw new WorkspaceInputError('Template key and source cannot be changed.')
+    }
+    const updated = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        `SELECT id::TEXT AS id, organization_id::TEXT AS "organizationId",
+            template_key AS "templateKey", name,
+            report_type AS "reportType", version, sections_json AS sections,
+            source_types AS "sourceTypes"
+         FROM ngo_report_templates
+         WHERE id = $1 AND organization_id = $2 AND status = 'active'
+         FOR UPDATE`,
+        [templateId, request.workspace.id],
+      )
+      const current = rows[0]
+      if (!current) {
+        throw new ReportRequestError('Custom template was not found or cannot be edited.', 404)
+      }
+      const { templateKey, ...fallback } = current
+      const payload = validateTemplatePayload(body, fallback)
+      const versionResult = await client.query(
+        `SELECT COALESCE(MAX(version), 0) + 1 AS version
+         FROM ngo_report_templates
+         WHERE organization_id = $1 AND template_key = $2`,
+        [request.workspace.id, templateKey],
+      )
+      const newTemplateId = randomUUID()
+      const nextVersion = versionResult.rows[0].version
+      await client.query(
+        `INSERT INTO ngo_report_templates
+          (id, organization_id, template_key, name, report_type, version,
+           sections_json, source_types, status, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::JSONB, $8::JSONB, 'active', $9)`,
+        [
+          newTemplateId,
+          request.workspace.id,
+          templateKey,
+          payload.name,
+          payload.reportType,
+          nextVersion,
+          JSON.stringify(payload.sections),
+          JSON.stringify(payload.sourceTypes),
+          request.workspace.userId,
+        ],
+      )
+      await client.query(
+        `UPDATE ngo_report_templates SET status = 'archived'
+         WHERE organization_id = $1 AND id = $2`,
+        [request.workspace.id, templateId],
+      )
+      await writeAudit(
+        client,
+        request,
+        'report.template_updated',
+        'report_template',
+        newTemplateId,
+        truncate(`Report template "${payload.name}" saved as version ${nextVersion}.`),
+      )
+      const result = await client.query(
+        `SELECT id::TEXT AS id, organization_id::TEXT AS "organizationId",
+            template_key AS "templateKey", name,
+            report_type AS "reportType", version, sections_json AS sections,
+            source_types AS "sourceTypes"
+         FROM ngo_report_templates WHERE id = $1`,
+        [newTemplateId],
+      )
+      return result.rows[0]
+    })
+    sendJson(response, 200, { template: mapTemplate(updated) })
   }),
 )
 
@@ -512,6 +972,391 @@ router.get(
     sendJson(response, 200, {
       counts: Object.fromEntries(rows.map(({ status, count }) => [status, count])),
     })
+  }),
+)
+
+router.get(
+  '/:organizationId/reports/export-preview',
+  route(async (request, response) => {
+    await requireAdvancedExports(request)
+    const kind = request.query.kind === 'report' ? 'report' : 'dataset'
+    if (kind === 'report') {
+      const reportId = typeof request.query.reportId === 'string'
+        ? request.query.reportId
+        : ''
+      if (!uuidPattern.test(reportId)) {
+        throw new WorkspaceInputError('Choose a report to preview.')
+      }
+      const report = await loadReport(pool, request, reportId)
+      if (report.status !== 'approved') {
+        throw new ReportRequestError('Only approved reports can be exported.', 409)
+      }
+      const evidenceCount = Array.isArray(report.evidenceSnapshot)
+        ? report.evidenceSnapshot.length
+        : 0
+      sendJson(response, 200, {
+        preview: {
+          kind: 'report',
+          reportId: report.id,
+          reportTitle: report.title,
+          version: report.currentVersion,
+          fields: [
+            'Report title, project, reporting period, and approved version',
+            'Narrative sections from the approved version snapshot',
+            'Evidence titles, statuses, source update dates, and approved aggregate details',
+            'Data caveats and limitations',
+          ],
+          sectionCount: Object.keys(report.content?.sections ?? {}).length,
+          evidenceCount,
+          warnings: REPORT_WARNINGS,
+          formats: [...REPORT_EXPORT_FORMATS],
+        },
+      })
+      return
+    }
+    const resourceType = typeof request.query.resourceType === 'string'
+      ? request.query.resourceType
+      : ''
+    if (!DATASET_RESOURCE_TYPES[resourceType]) {
+      throw new ReportExportError('Choose a supported data table to export.', 400)
+    }
+    const scope = parseScopeInput(request.query)
+    const requestedFields = typeof request.query.fields === 'string' && request.query.fields.trim()
+      ? request.query.fields.split(',').map((field) => field.trim()).filter(Boolean)
+      : undefined
+    const selectedFields = getDatasetFields(resourceType, requestedFields)
+    await requireDatasetExportAccess(pool, request, resourceType, scope)
+    const recordCount = await countDatasetRecords(
+      pool,
+      request.workspace.id,
+      resourceType,
+      scope,
+    )
+    const warnings = [...DATASET_WARNINGS]
+    if (recordCount > MAX_DATASET_ROWS) {
+      warnings.push(
+        `This selection contains ${recordCount.toLocaleString('en')} records. Narrow the project or period before exporting more than ${MAX_DATASET_ROWS.toLocaleString('en')}.`,
+      )
+    }
+    sendJson(response, 200, {
+      preview: {
+        kind: 'dataset',
+        resourceType,
+        scope,
+        fields: selectedFields,
+        availableFields: DATASET_RESOURCE_TYPES[resourceType].map(([key, label]) => ({
+          key,
+          label,
+        })),
+        recordCount,
+        warnings,
+        formats: [...DATASET_EXPORT_FORMATS],
+      },
+    })
+  }),
+)
+
+router.get(
+  '/:organizationId/reports/exports',
+  route(async (request, response) => {
+    await pool.query(
+      `UPDATE ngo_report_exports
+       SET status = 'expired', file_data = NULL, updated_at = NOW()
+       WHERE organization_id = $1 AND status = 'completed'
+         AND expires_at IS NOT NULL AND expires_at <= NOW()`,
+      [request.workspace.id],
+    )
+    const values = [request.workspace.id]
+    let ownerFilter = ''
+    if (!isWorkspaceReportAdmin(request)) {
+      values.push(request.workspace.userId)
+      ownerFilter = `AND job.requested_by = $${values.length}`
+    }
+    const { rows } = await pool.query(
+      `SELECT ${exportSelectColumns()}
+       FROM ngo_report_exports job
+       JOIN users requester ON requester.id = job.requested_by
+       WHERE job.organization_id = $1 ${ownerFilter}
+       ORDER BY job.requested_at DESC, job.id
+       LIMIT 50`,
+      values,
+    )
+    sendJson(response, 200, { exports: rows.map(mapExportJob) })
+  }),
+)
+
+router.post(
+  '/:organizationId/reports/exports',
+  requireCsrf,
+  route(async (request, response) => {
+    await requireAdvancedExports(request)
+    const body = request.body ?? {}
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      throw new WorkspaceInputError('Export details are invalid.')
+    }
+    const allowedKeys = new Set([
+      'resourceType',
+      'format',
+      'projectId',
+      'periodStart',
+      'periodEnd',
+      'fields',
+    ])
+    if (Object.keys(body).some((key) => !allowedKeys.has(key))) {
+      throw new WorkspaceInputError('Export details contain an unsupported field.')
+    }
+    const resourceType = body.resourceType
+    if (!DATASET_RESOURCE_TYPES[resourceType]) {
+      throw new ReportExportError('Choose a supported data table to export.', 400)
+    }
+    if (!DATASET_EXPORT_FORMATS.has(body.format)) {
+      throw new WorkspaceInputError('Choose CSV or XLSX for a data table export.')
+    }
+    const scope = parseScopeInput(body)
+    const fields = getDatasetFields(resourceType, body.fields).map(({ key }) => key)
+    const created = await withTransaction(async (client) => {
+      await requireDatasetExportAccess(client, request, resourceType, scope)
+      const recordCount = await countDatasetRecords(
+        client,
+        request.workspace.id,
+        resourceType,
+        scope,
+      )
+      if (recordCount > MAX_DATASET_ROWS) {
+        throw new ReportExportError(
+          `This selection contains ${recordCount.toLocaleString('en')} records. Narrow the project or period to ${MAX_DATASET_ROWS.toLocaleString('en')} or fewer.`,
+          400,
+        )
+      }
+      const exportId = randomUUID()
+      await client.query(
+        `INSERT INTO ngo_report_exports
+          (id, organization_id, export_kind, resource_type, format, scope_json,
+           fields_json, request_id, requested_by)
+         VALUES ($1, $2, 'dataset', $3, $4, $5::JSONB, $6::JSONB, $7, $8)`,
+        [
+          exportId,
+          request.workspace.id,
+          resourceType,
+          body.format,
+          JSON.stringify(scope),
+          JSON.stringify(fields),
+          request.id,
+          request.workspace.userId,
+        ],
+      )
+      await writeAudit(
+        client,
+        request,
+        'report.export_requested',
+        'report_export',
+        exportId,
+        truncate(
+          `${labelize(resourceType)} data export requested as ${body.format.toUpperCase()}.`,
+        ),
+      )
+      return loadExportJob(client, request, exportId)
+    })
+    enqueueReportExport(created.id)
+    sendJson(response, 202, { export: mapExportJob(created) })
+  }),
+)
+
+router.post(
+  '/:organizationId/reports/:reportId/exports',
+  requireCsrf,
+  route(async (request, response) => {
+    await requireAdvancedExports(request)
+    const body = request.body ?? {}
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      throw new WorkspaceInputError('Export details are invalid.')
+    }
+    if (Object.keys(body).some((key) => key !== 'format')) {
+      throw new WorkspaceInputError('Export details contain an unsupported field.')
+    }
+    if (!REPORT_EXPORT_FORMATS.has(body.format)) {
+      throw new WorkspaceInputError('Choose PDF, editable document, or CSV for a report export.')
+    }
+    const created = await withTransaction(async (client) => {
+      const report = await loadReport(
+        client,
+        request,
+        request.params.reportId,
+        { lock: true },
+      )
+      if (report.status !== 'approved' || report.versionStatus !== 'approved') {
+        throw new ReportRequestError('Only approved reports can be exported.', 409)
+      }
+      const exportId = randomUUID()
+      await client.query(
+        `INSERT INTO ngo_report_exports
+          (id, organization_id, export_kind, report_id, report_version_id,
+           format, fields_json, request_id, requested_by)
+         VALUES ($1, $2, 'report', $3, $4, $5, '[]'::JSONB, $6, $7)`,
+        [
+          exportId,
+          request.workspace.id,
+          report.id,
+          report.versionId,
+          body.format,
+          request.id,
+          request.workspace.userId,
+        ],
+      )
+      await writeAudit(
+        client,
+        request,
+        'report.export_requested',
+        'report_export',
+        exportId,
+        truncate(
+          `Approved report "${report.title}" export requested as ${body.format.toUpperCase()}.`,
+        ),
+      )
+      return loadExportJob(client, request, exportId)
+    })
+    enqueueReportExport(created.id)
+    sendJson(response, 202, { export: mapExportJob(created) })
+  }),
+)
+
+router.get(
+  '/:organizationId/reports/exports/:exportId',
+  route(async (request, response) => {
+    const job = await loadExportJob(pool, request, request.params.exportId)
+    assertExportOwnerOrAdmin(request, job)
+    sendJson(response, 200, { export: mapExportJob(job) })
+  }),
+)
+
+router.get(
+  '/:organizationId/reports/exports/:exportId/download',
+  route(async (request, response) => {
+    const job = await loadExportJob(pool, request, request.params.exportId)
+    assertExportOwnerOrAdmin(request, job)
+    if (
+      job.status === 'completed' &&
+      job.expiresAt &&
+      new Date(job.expiresAt) <= new Date()
+    ) {
+      await pool.query(
+        `UPDATE ngo_report_exports
+         SET status = 'expired', file_data = NULL, updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2 AND status = 'completed'`,
+        [request.workspace.id, job.id],
+      )
+      throw new ReportExportError('This export has expired. Request a new export.', 410)
+    }
+    if (job.status === 'expired') {
+      throw new ReportExportError('This export has expired. Request a new export.', 410)
+    }
+    if (job.status !== 'completed' || !job.hasFileData || !job.fileData) {
+      throw new ReportExportError('This export is not ready for download.', 409)
+    }
+    await requireAdvancedExports(request)
+    if (job.kind === 'report') {
+      const report = await loadReport(pool, request, job.reportId)
+      if (report.status === 'archived') {
+        throw new ReportExportError('The report is no longer available for download.', 410)
+      }
+      const { rows } = await pool.query(
+        `SELECT status FROM ngo_report_versions
+         WHERE organization_id = $1 AND report_id = $2 AND id = $3`,
+        [request.workspace.id, job.reportId, job.reportVersionId],
+      )
+      if (rows[0]?.status !== 'approved') {
+        throw new ReportExportError(
+          'The approved report version is no longer available for download.',
+          410,
+        )
+      }
+    } else {
+      await requireDatasetExportAccess(
+        pool,
+        request,
+        job.resourceType,
+        job.scope ?? {},
+      )
+    }
+    await withTransaction((client) =>
+      writeAudit(
+        client,
+        request,
+        'report.export_downloaded',
+        'report_export',
+        job.id,
+        truncate(`Export "${job.fileName ?? 'export'}" downloaded.`),
+      ),
+    )
+    const safeFileName = String(job.fileName ?? 'export')
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+    response.setHeader('Cache-Control', 'no-store')
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    response.setHeader('Content-Type', job.contentType ?? 'application/octet-stream')
+    response.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`)
+    response.setHeader('Content-Length', String(job.fileData.length))
+    response.status(200).send(job.fileData)
+  }),
+)
+
+router.post(
+  '/:organizationId/reports/exports/:exportId/retry',
+  requireCsrf,
+  route(async (request, response) => {
+    await requireAdvancedExports(request)
+    const updated = await withTransaction(async (client) => {
+      const job = await loadExportJob(
+        client,
+        request,
+        request.params.exportId,
+        { lock: true },
+      )
+      assertExportOwnerOrAdmin(request, job)
+      if (job.status !== 'failed') {
+        throw new ReportExportError('Only failed exports can be retried.', 409)
+      }
+      if (job.kind === 'report') {
+        const report = await loadReport(client, request, job.reportId)
+        if (report.status === 'archived') {
+          throw new ReportExportError('The report is no longer available for export.', 410)
+        }
+        const { rows } = await client.query(
+          `SELECT status FROM ngo_report_versions
+           WHERE organization_id = $1 AND report_id = $2 AND id = $3`,
+          [request.workspace.id, job.reportId, job.reportVersionId],
+        )
+        if (rows[0]?.status !== 'approved') {
+          throw new ReportExportError('The approved report version is no longer available.', 410)
+        }
+      } else {
+        await requireDatasetExportAccess(
+          client,
+          request,
+          job.resourceType,
+          job.scope ?? {},
+        )
+      }
+      await client.query(
+        `UPDATE ngo_report_exports
+         SET status = 'queued', progress = 0, error_message = NULL,
+             file_name = NULL, content_type = NULL, file_size = NULL,
+             file_data = NULL, started_at = NULL, completed_at = NULL,
+             expires_at = NULL, updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2`,
+        [request.workspace.id, job.id],
+      )
+      await writeAudit(
+        client,
+        request,
+        'report.export_retried',
+        'report_export',
+        job.id,
+        truncate(`Export retry requested for "${job.kind === 'report' ? 'report' : labelize(job.resourceType)}".`),
+      )
+      return loadExportJob(client, request, job.id)
+    })
+    enqueueReportExport(updated.id)
+    sendJson(response, 202, { export: mapExportJob(updated) })
   }),
 )
 
@@ -828,6 +1673,41 @@ router.post(
       )
     })
     sendJson(response, 200, { status: decision })
+  }),
+)
+
+router.post(
+  '/:organizationId/reports/:reportId/archive',
+  requireCsrf,
+  route(async (request, response) => {
+    await withTransaction(async (client) => {
+      const report = await loadReport(
+        client,
+        request,
+        request.params.reportId,
+        { lock: true },
+      )
+      if (!canEditReport(request, { projectRole: report.projectRole }, report)) {
+        throw new ReportRequestError('Report editing permission is required.', 403)
+      }
+      if (!['draft', 'returned', 'approved'].includes(report.status)) {
+        throw new ReportRequestError('Reports in review cannot be archived.', 409)
+      }
+      await client.query(
+        `UPDATE ngo_reports SET status = 'archived', updated_by = $3, updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2`,
+        [request.workspace.id, report.id, request.workspace.userId],
+      )
+      await writeAudit(
+        client,
+        request,
+        'report.archived',
+        'report',
+        report.id,
+        truncate(`Report "${report.title}" archived.`),
+      )
+    })
+    sendJson(response, 200, { status: 'archived' })
   }),
 )
 

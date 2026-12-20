@@ -28,7 +28,7 @@ const entitlementsByResource = {
   indicators: 'indicator_dashboards',
 }
 
-class WorkspaceRequestError extends Error {
+export class WorkspaceRequestError extends Error {
   constructor(message, status) {
     super(message)
     this.status = status

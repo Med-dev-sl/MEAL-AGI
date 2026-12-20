@@ -3,6 +3,10 @@ import { port } from './config.js'
 import { startConfigPropagationLoop } from './config/service.js'
 import { migrate } from './db/migrate.js'
 import { pool } from './db/pool.js'
+import {
+  resumeReportExports,
+  startReportExportMaintenance,
+} from './reports/export-jobs.js'
 
 try {
   await migrate()
@@ -36,6 +40,12 @@ if (bootstrapEmail) {
 }
 
 startConfigPropagationLoop()
+try {
+  await resumeReportExports()
+  startReportExportMaintenance()
+} catch (error) {
+  console.error('Could not resume pending report exports:', error)
+}
 
 const app = createApp()
 const server = app.listen(port, '0.0.0.0', () => {

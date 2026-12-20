@@ -427,19 +427,330 @@
   color: #8a6b32;
 }
 
+.ngo-module-status.is-queued,
+.ngo-module-status.is-processing {
+  background: #eef3fb;
+  color: #3d5f8a;
+}
+
+.ngo-module-status.is-failed,
+.ngo-module-status.is-expired {
+  background: #fdf0ee;
+  color: #96483d;
+}
+
+.ngo-module-status.is-archived {
+  background: #f1eef4;
+  color: #665c73;
+}
+
+.ngo-report-muted {
+  margin: 0;
+  color: #827a8b;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.ngo-report-template-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ngo-report-template-heading p {
+  margin: 5px 0 0;
+}
+
+.ngo-report-template-editor {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #e8e1f0;
+  border-radius: 9px;
+  background: #fbf9fe;
+}
+
+.ngo-report-template-sources,
+.ngo-report-template-section-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #61596b;
+  font-size: 9px;
+}
+
+.ngo-report-template-sources legend {
+  margin-bottom: 8px;
+  color: #514a5c;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.ngo-report-template-sources label,
+.ngo-report-template-section-sources label,
+.ngo-report-field-option,
+.ngo-report-template-required,
+.ngo-report-ai-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.ngo-report-template-section-sources > span {
+  width: 100%;
+  color: #827a8b;
+}
+
+.ngo-report-template-sections {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ngo-report-template-sections > li {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #eeeaf1;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ngo-report-template-section-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.ngo-report-template-section-fields label {
+  display: grid;
+  gap: 6px;
+  color: #514a5c;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.ngo-report-template-section-fields input,
+.ngo-report-template-section-fields select {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid #e3dfe7;
+  border-radius: 7px;
+  background: #fff;
+  color: #342d40;
+  font: inherit;
+  font-size: 10px;
+}
+
+.ngo-report-template-section-fields .ngo-report-template-required {
+  min-height: 36px;
+  align-content: center;
+  grid-auto-flow: column;
+  justify-content: start;
+  font-weight: 500;
+}
+
+.ngo-report-data-export,
+.ngo-report-export-center,
+.ngo-report-export-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.ngo-report-data-export h2,
+.ngo-report-export-center h2,
+.ngo-report-export-panel h3 {
+  margin: 0;
+  color: #40374d;
+  font-size: 14px;
+}
+
+.ngo-report-data-export h2 + p,
+.ngo-report-export-center h2 + p {
+  margin-top: 5px;
+}
+
+.ngo-report-export-preview {
+  display: grid;
+  gap: 11px;
+  padding: 13px;
+  border: 1px solid #eeeaf1;
+  border-radius: 8px;
+  background: #fcfbfd;
+}
+
+.ngo-report-export-preview ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 18px;
+  color: #514a5c;
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.ngo-report-export-warnings {
+  padding: 10px 12px 10px 27px;
+  border-radius: 7px;
+  background: #fffbef;
+  color: #74633d;
+}
+
+.ngo-report-field-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.ngo-report-field-option {
+  color: #514a5c;
+  font-size: 9px;
+}
+
+.ngo-report-field-option input,
+.ngo-report-template-sources input,
+.ngo-report-template-section-sources input,
+.ngo-report-ai-confirm input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--ngo-primary);
+}
+
+.ngo-report-export-jobs h4 {
+  margin: 0 0 8px;
+  color: #40374d;
+  font-size: 11px;
+}
+
+.ngo-report-export-jobs ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ngo-report-export-jobs li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid #eeeaf1;
+}
+
+.ngo-report-export-jobs li > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ngo-report-export-jobs strong {
+  color: #40374d;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.ngo-report-export-jobs small {
+  color: #827a8b;
+  font-size: 8px;
+}
+
+.ngo-report-export-progress,
+.ngo-report-export-jobs small.ngo-report-export-progress {
+  display: block;
+  margin-top: 4px;
+  color: #5c6f8b;
+}
+
+.ngo-report-export-error,
+.ngo-report-export-jobs small.ngo-report-export-error {
+  display: block;
+  margin-top: 4px;
+  color: #96483d;
+}
+
+.ngo-report-narrative-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+.ngo-report-ai-panel {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid #ddd3ee;
+  border-radius: 8px;
+  background: #faf7ff;
+}
+
+.ngo-report-ai-panel p {
+  margin: 0;
+  color: #61596b;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.ngo-report-ai-confirm {
+  color: #514a5c;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.ngo-report-ai-output {
+  display: grid;
+  gap: 8px;
+  padding: 11px;
+  border-radius: 7px;
+  background: #fff;
+  border: 1px dashed #cfc3e3;
+}
+
+.ngo-report-ai-output strong {
+  color: #40374d;
+  font-size: 10px;
+}
+
+.ngo-report-ai-output p {
+  color: #40374d;
+  font-size: 10px;
+  white-space: pre-wrap;
+}
+
+.ngo-report-ai-output small {
+  color: #827a8b;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
 @media (max-width: 760px) {
   .ngo-report-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .ngo-report-library-toolbar,
-  .ngo-report-form-grid {
+  .ngo-report-form-grid,
+  .ngo-report-field-grid {
     grid-template-columns: 1fr;
   }
 
   .ngo-report-create-heading,
-  .ngo-report-editor-heading {
+  .ngo-report-editor-heading,
+  .ngo-report-template-heading {
     flex-direction: column;
+  }
+
+  .ngo-report-template-section-fields {
+    grid-template-columns: 1fr;
   }
 
   .ngo-report-table {

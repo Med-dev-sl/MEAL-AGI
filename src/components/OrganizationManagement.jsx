@@ -36,7 +36,11 @@ function OrganizationManagement() {
   const [loadingProfile, setLoadingProfile] = useState(false)
   const [savingError, setSavingError] = useState('')
   const [createdCredentials, setCreatedCredentials] = useState(null)
+  const [resetCredentials, setResetCredentials] = useState(null)
+  const [passwordResetTarget, setPasswordResetTarget] = useState('')
+  const [passwordResetConfirmation, setPasswordResetConfirmation] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
+  const [resettingAccountEmail, setResettingAccountEmail] = useState('')
   const [organizationAction, setOrganizationAction] = useState(null)
   const [actionConfirmation, setActionConfirmation] = useState('')
   const [updatingOrganizationState, setUpdatingOrganizationState] = useState(false)
@@ -179,6 +183,64 @@ function OrganizationManagement() {
       displayName: selected.displayName,
       action: 'reopen',
     })
+  }
+
+  function requestOrganizationAccountPasswordReset(email) {
+    setSavingError('')
+    setPasswordResetConfirmation('')
+    setPasswordResetTarget(email)
+  }
+
+  async function resetOrganizationAccount(event) {
+    event.preventDefault()
+    if (
+      !selected ||
+      !passwordResetTarget ||
+      passwordResetConfirmation.trim().toLowerCase() !== passwordResetTarget.toLowerCase()
+    ) {
+      return
+    }
+
+    const email = passwordResetTarget
+    setSavingError('')
+    setCopyStatus('')
+    setResettingAccountEmail(email)
+    try {
+      const csrfResponse = await fetch('/api/auth/csrf', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+      const csrfResult = await csrfResponse.json()
+      if (!csrfResponse.ok || !csrfResult.csrfToken) {
+        throw new Error(csrfResult.error ?? 'Could not start a secure password reset.')
+      }
+
+      const response = await fetch(
+        `/api/v1/platform/organizations/${selected.id}/accounts/password-reset`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfResult.csrfToken,
+          },
+          body: JSON.stringify({ email }),
+        },
+      )
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Could not reset this organization account.')
+      }
+
+      setResetCredentials(result)
+      setPasswordResetTarget('')
+      setPasswordResetConfirmation('')
+      setReloadProfile((count) => count + 1)
+    } catch (error) {
+      setSavingError(error.message || 'Could not reset this organization account.')
+    } finally {
+      setResettingAccountEmail('')
+    }
   }
 
   async function updateOrganizationState(event) {
@@ -334,7 +396,9 @@ function OrganizationManagement() {
             onArchive={requestArchive}
             onEdit={() => setView('edit')}
             onReopen={requestReopen}
+            onResetPassword={requestOrganizationAccountPasswordReset}
             organization={selected}
+            resettingAccountEmail={resettingAccountEmail}
           />
         ) : loadError ? (
           <div className="org-error-panel">
@@ -434,6 +498,150 @@ function OrganizationManagement() {
                 Done
               </button>
             </footer>
+          </section>
+        </div>
+      )}
+
+      {resetCredentials && (
+        <div className="org-credentials-backdrop">
+          <section
+            aria-labelledby="org-reset-credentials-title"
+            aria-modal="true"
+            className="org-credentials-modal"
+            role="dialog"
+          >
+            <header>
+              <div>
+                <p className="admin-eyebrow">Password reset</p>
+                <h2 id="org-reset-credentials-title">Copy the temporary login</h2>
+              </div>
+              <button
+                aria-label="Close password reset details"
+                className="org-credentials-close"
+                onClick={() => setResetCredentials(null)}
+                type="button"
+              >
+                ×
+              </button>
+            </header>
+            <p className="org-credentials-warning">
+              This temporary password is shown only once. The account holder
+              must create a new password before accessing the workspace. This
+              login may be shared across organizations using the same email.
+            </p>
+            <div className="org-credentials-list">
+              <article className="org-credential-card">
+                <label>
+                  Login email
+                  <span className="org-credential-value">{resetCredentials.email}</span>
+                </label>
+                <button
+                  className="org-secondary-button"
+                  onClick={() => copyCredentials(resetCredentials.email)}
+                  type="button"
+                >
+                  Copy login email
+                </button>
+                <label>
+                  Temporary password
+                  <span className="org-credential-value">{resetCredentials.temporaryPassword}</span>
+                </label>
+                <button
+                  className="org-secondary-button"
+                  onClick={() => copyCredentials(resetCredentials.temporaryPassword)}
+                  type="button"
+                >
+                  Copy password
+                </button>
+                <button
+                  className="org-secondary-button"
+                  onClick={() =>
+                    copyCredentials(
+                      `Login email: ${resetCredentials.email}\nTemporary password: ${resetCredentials.temporaryPassword}`,
+                    )
+                  }
+                  type="button"
+                >
+                  Copy login details
+                </button>
+              </article>
+            </div>
+            {copyStatus && <p aria-live="polite" className="org-copy-status" role="status">{copyStatus}</p>}
+            <footer>
+              <button
+                className="org-primary-button"
+                onClick={() => setResetCredentials(null)}
+                type="button"
+              >
+                Done
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {passwordResetTarget && (
+        <div className="org-credentials-backdrop">
+          <section
+            aria-labelledby="org-reset-confirmation-title"
+            aria-modal="true"
+            className="org-credentials-modal org-password-reset-confirmation"
+            role="dialog"
+          >
+            <header>
+              <div>
+                <p className="admin-eyebrow">Reset organization account</p>
+                <h2 id="org-reset-confirmation-title">Reset this login password?</h2>
+              </div>
+              <button
+                aria-label="Close password reset confirmation"
+                className="org-credentials-close"
+                disabled={Boolean(resettingAccountEmail)}
+                onClick={() => setPasswordResetTarget('')}
+                type="button"
+              >
+                ×
+              </button>
+            </header>
+            <p className="org-credentials-warning">
+              This changes the password for <strong>{passwordResetTarget}</strong>,
+              revokes its active mobile sessions, and requires a new password
+              at the next sign-in. If the email is used by multiple
+              organizations, the same login is affected everywhere.
+            </p>
+            <form onSubmit={resetOrganizationAccount}>
+              <label className="org-archive-confirm-field">
+                Type the login email to confirm
+                <input
+                  autoComplete="off"
+                  disabled={Boolean(resettingAccountEmail)}
+                  onChange={(event) => setPasswordResetConfirmation(event.target.value)}
+                  value={passwordResetConfirmation}
+                />
+              </label>
+              {savingError && <p className="org-error" role="alert">{savingError}</p>}
+              <footer>
+                <button
+                  className="org-secondary-button"
+                  disabled={Boolean(resettingAccountEmail)}
+                  onClick={() => setPasswordResetTarget('')}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="org-primary-button"
+                  disabled={
+                    Boolean(resettingAccountEmail) ||
+                    passwordResetConfirmation.trim().toLowerCase() !==
+                      passwordResetTarget.toLowerCase()
+                  }
+                  type="submit"
+                >
+                  {resettingAccountEmail ? 'Resetting password…' : 'Reset password'}
+                </button>
+              </footer>
+            </form>
           </section>
         </div>
       )}

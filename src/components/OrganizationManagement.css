@@ -1012,6 +1012,12 @@
   text-decoration: underline;
 }
 
+.org-profile-contact > .org-secondary-button {
+  justify-self: start;
+  min-height: 34px;
+  margin-top: 5px;
+}
+
 .org-contact-account-status {
   color: #6f6878 !important;
   font-size: 8px !important;
@@ -1179,7 +1185,7 @@
   outline: 2px solid rgba(127, 93, 162, 0.12);
 }
 
-.org-state-change-modal form > footer {
+.org-credentials-modal form > footer {
   display: flex;
   justify-content: flex-end;
   gap: 9px;

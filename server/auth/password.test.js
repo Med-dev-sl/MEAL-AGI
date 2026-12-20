@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   hashPassword,
+  generateTemporaryPassword,
   organizationInitialPassword,
   validatePassword,
   verifyPassword,
@@ -9,6 +10,13 @@ import {
 
 test('organization temporary password uses the slug prefix and selected year', () => {
   assert.equal(organizationInitialPassword('code-for-good-12345678', 2027), 'CODE2027')
+})
+
+test('generated temporary passwords are strong and meet password requirements', () => {
+  const first = generateTemporaryPassword()
+  const second = generateTemporaryPassword()
+  assert.equal(validatePassword(first), true)
+  assert.notEqual(first, second)
 })
 
 test('password verification accepts the matching password and rejects another', async () => {

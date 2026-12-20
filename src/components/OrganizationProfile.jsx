@@ -13,6 +13,7 @@ const actionLabels = {
   'organization.updated': 'Organization details updated',
   'organization.archived': 'Organization archived',
   'organization.reopened': 'Organization reopened',
+  'organization.account_password_reset': 'Organization account password reset',
   'organization.logo_updated': 'Organization logo updated',
   'organization.logo_removed': 'Organization logo removed',
 }
@@ -25,7 +26,9 @@ function OrganizationProfile({
   onArchive,
   onEdit,
   onReopen,
+  onResetPassword,
   organization,
+  resettingAccountEmail,
 }) {
   const owner = organization.contacts.find((contact) => contact.type === 'owner')
   const operationalContact = organization.contacts.find(
@@ -180,11 +183,17 @@ function OrganizationProfile({
           <div className="org-profile-contact-list">
             <Contact
               contact={owner}
+              canResetPassword={organization.status !== 'closed'}
               label="Workspace owner"
+              onResetPassword={onResetPassword}
+              resettingAccountEmail={resettingAccountEmail}
             />
             <Contact
               contact={operationalContact}
+              canResetPassword={organization.status !== 'closed'}
               label="Operational contact"
+              onResetPassword={onResetPassword}
+              resettingAccountEmail={resettingAccountEmail}
               sharedWithOwner={
                 owner?.email?.toLowerCase() === operationalContact?.email?.toLowerCase()
               }
@@ -230,7 +239,14 @@ function OrganizationProfile({
   )
 }
 
-function Contact({ contact, label, sharedWithOwner = false }) {
+function Contact({
+  contact,
+  canResetPassword,
+  label,
+  onResetPassword,
+  resettingAccountEmail,
+  sharedWithOwner = false,
+}) {
   return (
     <div className="org-profile-contact">
       <span>{label}</span>
@@ -241,7 +257,19 @@ function Contact({ contact, label, sharedWithOwner = false }) {
         <span>No email provided</span>
       )}
       {contact?.hasWorkspaceAccount && (
-        <span className="org-contact-account-status">Workspace account ready</span>
+        <>
+          <span className="org-contact-account-status">Workspace account ready</span>
+          {canResetPassword && !sharedWithOwner && (
+            <button
+              className="org-secondary-button"
+              disabled={resettingAccountEmail === contact.email}
+              onClick={() => onResetPassword(contact.email)}
+              type="button"
+            >
+              {resettingAccountEmail === contact.email ? 'Opening reset…' : 'Reset password'}
+            </button>
+          )}
+        </>
       )}
       {contact?.hasPlatformAccount && !contact?.hasWorkspaceAccount && (
         <span className="org-contact-account-status">

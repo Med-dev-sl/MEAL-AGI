@@ -9,6 +9,10 @@ export function validatePassword(password) {
     password.length <= 128
 }
 
+export function generateTemporaryPassword() {
+  return randomBytes(18).toString('base64url')
+}
+
 export function organizationInitialPassword(slug, year = new Date().getFullYear()) {
   const prefix = slug.replace(/[^a-z0-9]/gi, '').slice(0, 4).toUpperCase()
   if (!prefix || !Number.isInteger(year) || year < 1000 || year > 9999) {

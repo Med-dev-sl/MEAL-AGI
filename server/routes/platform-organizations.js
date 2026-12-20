@@ -4,7 +4,11 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { requireCsrf } from '../auth/csrf.js'
 import { requireSuperadmin } from '../auth/session.js'
-import { hashPassword, organizationInitialPassword } from '../auth/password.js'
+import {
+  generateTemporaryPassword,
+  hashPassword,
+  organizationInitialPassword,
+} from '../auth/password.js'
 import { pool } from '../db/pool.js'
 
 const router = Router()
@@ -970,6 +974,99 @@ router.post(
 
     response.setHeader('Cache-Control', 'no-store')
     response.json({ organizationId: id, status: restoredStatus })
+  },
+)
+
+router.post(
+  '/:id/accounts/password-reset',
+  requireSuperadmin,
+  requireCsrf,
+  async (request, response, next) => {
+    const { id } = request.params
+    if (!uuidPattern.test(id)) {
+      response.status(404).json({ error: 'Organization was not found.' })
+      return
+    }
+
+    const email =
+      typeof request.body?.email === 'string'
+        ? request.body.email.trim().toLowerCase()
+        : ''
+    if (email.length > 254 || !emailPattern.test(email)) {
+      response.status(400).json({ error: 'Enter a valid organization login email.' })
+      return
+    }
+
+    const client = await pool.connect()
+    let temporaryPassword
+    let user
+    try {
+      await client.query('BEGIN')
+      const { rows } = await client.query(
+        `SELECT o.status AS "organizationStatus", u.id, u.email,
+            u.must_change_password AS "mustChangePassword"
+         FROM organizations o
+         JOIN organization_contacts contact
+           ON contact.organization_id = o.id
+          AND contact.contact_type IN ('owner', 'operational')
+          AND LOWER(contact.email) = $2
+         JOIN users u
+           ON LOWER(u.email) = LOWER(contact.email)
+          AND u.role IN ('admin', 'member')
+         WHERE o.id = $1
+         FOR UPDATE OF o, u`,
+        [id, email],
+      )
+      user = rows[0]
+      if (!user) {
+        await client.query('ROLLBACK')
+        response.status(404).json({
+          error: 'No organization login account was found for that email.',
+        })
+        return
+      }
+      if (user.organizationStatus === 'closed') {
+        await client.query('ROLLBACK')
+        response.status(409).json({
+          error: 'Reopen this organization before resetting its login password.',
+        })
+        return
+      }
+
+      temporaryPassword = generateTemporaryPassword()
+      const passwordHash = await hashPassword(temporaryPassword)
+      await client.query(
+        `UPDATE users
+         SET password_hash = $2, must_change_password = TRUE
+         WHERE id = $1`,
+        [user.id, passwordHash],
+      )
+      await client.query(
+        `UPDATE mobile_auth_sessions
+         SET revoked_at = NOW()
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [user.id],
+      )
+      await writeAuditEvent(client, request, {
+        action: 'organization.account_password_reset',
+        organizationId: id,
+        before: {
+          email: user.email,
+          mustChangePassword: user.mustChangePassword,
+        },
+        after: { email: user.email, mustChangePassword: true },
+      })
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK')
+      next(error)
+      return
+    } finally {
+      client.release()
+    }
+
+    response.setHeader('Cache-Control', 'no-store')
+    response.json({ email: user.email, temporaryPassword })
   },
 )
 

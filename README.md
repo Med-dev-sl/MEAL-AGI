@@ -323,7 +323,9 @@ password before accessing the workspace. NGO access does not require invitation
 acceptance. Superadmins can archive an organization from its profile; archival
 closes workspace access while retaining organization data, audit history, and
 contact login accounts. Archived organizations can be reopened, restoring their
-status from immediately before archival.
+status from immediately before archival. Superadmins can reset an organization's
+contact login password from its profile; the one-time temporary password is
+shown for copying, and the account holder must change it before workspace access.
 
 Project management, form/submission processing, indicator reporting, and
 feedback workflows are available in the NGO workspace and are stored as

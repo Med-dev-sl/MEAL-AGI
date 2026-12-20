@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import OrganizationProjects from './OrganizationProjects.jsx'
+import OrganizationReports from './OrganizationReports.jsx'
 import './OrganizationWorkspaceModules.css'
 
 const moduleInfo = {
@@ -174,6 +175,14 @@ function OrganizationWorkspaceModules(props) {
   if (props.section === 'projects') {
     return (
       <OrganizationProjects
+        canManage={props.canManage}
+        workspace={props.workspace}
+      />
+    )
+  }
+  if (props.section === 'reports') {
+    return (
+      <OrganizationReports
         canManage={props.canManage}
         workspace={props.workspace}
       />

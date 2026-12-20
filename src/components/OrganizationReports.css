@@ -1,0 +1,448 @@
+.ngo-reports {
+  --report-surface: #fff;
+}
+
+.ngo-report-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ngo-report-summary article {
+  display: grid;
+  gap: 8px;
+}
+
+.ngo-report-summary article span {
+  color: #777181;
+  font-size: 10px;
+}
+
+.ngo-report-summary article strong {
+  color: #342d40;
+  font-size: 23px;
+}
+
+.ngo-report-library {
+  display: grid;
+  gap: 16px;
+}
+
+.ngo-report-library-toolbar,
+.ngo-report-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ngo-report-library-toolbar label,
+.ngo-report-form-grid label,
+.ngo-report-review label,
+.ngo-report-narrative {
+  display: grid;
+  gap: 6px;
+  color: #514a5c;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.ngo-report-library-toolbar input,
+.ngo-report-library-toolbar select,
+.ngo-report-form-grid input,
+.ngo-report-form-grid select,
+.ngo-report-review textarea,
+.ngo-report-narrative textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid #e3dfe7;
+  border-radius: 7px;
+  background: #fff;
+  color: #342d40;
+  font: inherit;
+  font-size: 11px;
+}
+
+.ngo-report-review textarea,
+.ngo-report-narrative textarea {
+  min-height: 105px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.ngo-report-library-toolbar input:focus,
+.ngo-report-library-toolbar select:focus,
+.ngo-report-form-grid input:focus,
+.ngo-report-form-grid select:focus,
+.ngo-report-review textarea:focus,
+.ngo-report-narrative textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--ngo-primary) 35%, white);
+  outline-offset: 1px;
+}
+
+.ngo-report-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ngo-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.ngo-report-table th,
+.ngo-report-table td {
+  padding: 11px 9px;
+  border-bottom: 1px solid #eeeaf1;
+  color: #61596b;
+  font-size: 9px;
+  vertical-align: middle;
+}
+
+.ngo-report-table th {
+  color: #80788a;
+  font-size: 8px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+}
+
+.ngo-report-table td:first-child {
+  min-width: 180px;
+}
+
+.ngo-report-table td:first-child small {
+  display: block;
+  margin-top: 5px;
+  color: #938b9b;
+}
+
+.ngo-report-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ngo-primary);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ngo-report-link:hover {
+  text-decoration: underline;
+}
+
+.ngo-report-create {
+  display: grid;
+  gap: 20px;
+}
+
+.ngo-report-create-heading,
+.ngo-report-editor-toolbar,
+.ngo-report-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ngo-report-create-heading h2 {
+  margin: 0;
+}
+
+.ngo-report-template-preview,
+.ngo-report-evidence {
+  display: grid;
+  gap: 11px;
+  padding: 16px;
+  border: 1px solid #eeeaf1;
+  border-radius: 9px;
+  background: #fcfbfd;
+}
+
+.ngo-report-template-preview h3,
+.ngo-report-evidence h3,
+.ngo-report-review h3,
+.ngo-report-review-history h3 {
+  margin: 0;
+  color: #40374d;
+  font-size: 12px;
+}
+
+.ngo-report-template-preview ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 19px;
+  color: #61596b;
+  font-size: 10px;
+}
+
+.ngo-report-template-preview p,
+.ngo-report-evidence p {
+  margin: 0;
+  color: #827a8b;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.ngo-report-source-list {
+  display: grid;
+  gap: 8px;
+}
+
+.ngo-report-source {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px;
+  border: 1px solid #eeeaf1;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.ngo-report-source input {
+  width: 15px;
+  height: 15px;
+  margin: 1px 0 0;
+  accent-color: var(--ngo-primary);
+}
+
+.ngo-report-source > span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ngo-report-source strong {
+  color: #453b51;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.ngo-report-source small {
+  color: #827a8b;
+  font-size: 8px;
+}
+
+.ngo-report-editor {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ngo-report-editor-toolbar {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ngo-report-editor-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  background:
+    radial-gradient(ellipse at 92% 10%, rgba(223, 137, 108, 0.12), transparent 34%),
+    #fff;
+}
+
+.ngo-report-editor-heading h2 {
+  margin: 0;
+  color: #342d40;
+  font-size: 21px;
+}
+
+.ngo-report-editor-heading p:last-child {
+  margin: 8px 0 0;
+  color: #777181;
+  font-size: 10px;
+}
+
+.ngo-report-version-mark {
+  display: grid;
+  min-width: 42px;
+  min-height: 42px;
+  place-items: center;
+  border-radius: 11px;
+  background: #f1eafa;
+  color: var(--ngo-primary);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ngo-report-quality-note {
+  padding: 11px 13px;
+  border: 1px solid #e9dfc3;
+  border-radius: 8px;
+  background: #fffbef;
+  color: #74633d;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.ngo-report-sections {
+  display: grid;
+  gap: 12px;
+}
+
+.ngo-report-section {
+  display: grid;
+  gap: 14px;
+}
+
+.ngo-report-section-heading {
+  align-items: center;
+}
+
+.ngo-report-section-heading > div {
+  display: grid;
+  gap: 4px;
+}
+
+.ngo-report-section-heading span {
+  color: #877e90;
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ngo-report-section-heading h3 {
+  margin: 0;
+  color: #40374d;
+  font-size: 13px;
+}
+
+.ngo-report-section-heading .ngo-report-evidence-count {
+  padding: 5px 8px;
+  border-radius: 99px;
+  background: #f2eef6;
+  color: #695880;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.ngo-report-evidence-snapshot {
+  display: grid;
+  gap: 9px;
+}
+
+.ngo-report-evidence-snapshot article {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border: 1px solid #eeeaf1;
+  border-radius: 8px;
+}
+
+.ngo-report-evidence-snapshot article > strong {
+  color: #40374d;
+  font-size: 10px;
+}
+
+.ngo-report-evidence-snapshot article > small {
+  color: #827a8b;
+  font-size: 8px;
+}
+
+.ngo-report-evidence-snapshot .ngo-module-status {
+  justify-self: start;
+}
+
+.ngo-report-evidence-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 16px;
+  margin: 0;
+}
+
+.ngo-report-evidence-details div {
+  display: flex;
+  gap: 5px;
+  font-size: 8px;
+}
+
+.ngo-report-evidence-details dt {
+  color: #827a8b;
+}
+
+.ngo-report-evidence-details dd {
+  margin: 0;
+  color: #514a5c;
+  font-weight: 700;
+}
+
+.ngo-report-review {
+  display: grid;
+  gap: 12px;
+}
+
+.ngo-report-review-history ol {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ngo-report-review-history li {
+  display: grid;
+  gap: 5px;
+  padding: 11px 0;
+  border-top: 1px solid #eeeaf1;
+}
+
+.ngo-report-review-history li strong {
+  color: #40374d;
+  font-size: 10px;
+  text-transform: capitalize;
+}
+
+.ngo-report-review-history li span {
+  color: #61596b;
+  font-size: 10px;
+  white-space: pre-wrap;
+}
+
+.ngo-report-review-history li small {
+  color: #827a8b;
+  font-size: 8px;
+}
+
+.ngo-module-status.is-approved {
+  background: #edf6ef;
+  color: #416d4a;
+}
+
+.ngo-module-status.is-returned {
+  background: #fff1ef;
+  color: #914b40;
+}
+
+.ngo-module-status.is-in_review {
+  background: #fff8e9;
+  color: #8a6b32;
+}
+
+@media (max-width: 760px) {
+  .ngo-report-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ngo-report-library-toolbar,
+  .ngo-report-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ngo-report-create-heading,
+  .ngo-report-editor-heading {
+    flex-direction: column;
+  }
+
+  .ngo-report-table {
+    min-width: 720px;
+  }
+}

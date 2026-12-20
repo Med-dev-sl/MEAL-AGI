@@ -75,7 +75,7 @@ function stableSerialize(value) {
   return JSON.stringify(value)
 }
 
-async function attachWorkspace(request, response, next) {
+export async function attachWorkspace(request, response, next) {
   try {
     const { organizationId } = request.params
     if (!uuidPattern.test(organizationId)) {
@@ -140,7 +140,7 @@ async function attachWorkspace(request, response, next) {
   }
 }
 
-function requireManager(request) {
+export function requireManager(request) {
   if (!request.workspace.isManager) {
     throw new WorkspaceRequestError(
       'Workspace owner permission is required for this action.',
@@ -165,7 +165,7 @@ async function requireEntitlement(request, entitlement) {
   }
 }
 
-async function writeAudit(client, request, action, resourceType, resourceId, summary) {
+export async function writeAudit(client, request, action, resourceType, resourceId, summary) {
   await client.query(
     `INSERT INTO organization_workspace_audit_events
       (organization_id, actor_id, actor_email, action, resource_type,
@@ -268,7 +268,7 @@ async function getProjectMembership(client, workspace, projectId) {
   return rows[0] ?? null
 }
 
-async function requireProjectAccess(
+export async function requireProjectAccess(
   client,
   workspace,
   projectId,
@@ -302,7 +302,7 @@ async function requireProjectAccess(
   return membership
 }
 
-async function withTransaction(handler) {
+export async function withTransaction(handler) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')

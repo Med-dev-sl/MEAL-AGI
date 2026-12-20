@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline/promises'
 import { migrate } from '../db/migrate.js'
 import { pool } from '../db/pool.js'
+import { hashPassword, validatePassword } from '../auth/password.js'
 
 async function ask(question) {
   const prompt = createInterface({
@@ -37,21 +38,33 @@ try {
     throw new Error('Enter a valid email address.')
   }
 
+  let password
+  if (process.env.SUPERADMIN_PASSWORD) {
+    password = process.env.SUPERADMIN_PASSWORD
+  } else if (process.stdin.isTTY) {
+    password = await ask('Superadmin password: ')
+  } else {
+    throw new Error('Set SUPERADMIN_PASSWORD or run interactively to create a superadmin password.')
+  }
+  if (!validatePassword(password)) {
+    throw new Error('Password must be 12 to 128 characters.')
+  }
+  const passwordHash = await hashPassword(password)
   const { rows } = await pool.query(
-    `INSERT INTO users (email, role)
-     VALUES ($1, 'superadmin')
-     ON CONFLICT (email) DO NOTHING
+    `INSERT INTO users (email, role, password_hash)
+     VALUES ($1, 'superadmin', $2)
+     ON CONFLICT (email) DO UPDATE SET role = 'superadmin', password_hash = EXCLUDED.password_hash
      RETURNING id`,
-    [email],
+    [email, passwordHash],
   )
 
   if (rows.length === 0) {
     process.stdout.write(
-      `A superadmin account already exists for ${email}. Sign in using a verification code sent by Resend.\n`,
+      `Superadmin account already exists for ${email}. Password updated.\n`,
     )
   } else {
     process.stdout.write(
-      `Superadmin account created for ${email}. Sign in using a verification code sent by Resend.\n`,
+      `Superadmin account created for ${email}. Sign in with the configured password.\n`,
     )
   }
 } catch (error) {

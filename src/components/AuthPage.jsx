@@ -5,7 +5,6 @@ function AuthPage({ mode }) {
   const isSignup = mode === 'signup'
   const [notice, setNotice] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [codeRequested, setCodeRequested] = useState(false)
   const [email, setEmail] = useState('')
 
   async function handleSubmit(event) {
@@ -14,7 +13,7 @@ function AuthPage({ mode }) {
     setSubmitting(true)
 
     const formData = new FormData(event.currentTarget)
-    const enteredEmail = codeRequested ? email : formData.get('email')
+    const enteredEmail = formData.get('email')
 
     try {
       const csrfResponse = await fetch('/api/auth/csrf', {
@@ -27,7 +26,7 @@ function AuthPage({ mode }) {
 
       const { csrfToken } = await csrfResponse.json()
       const response = await fetch(
-        codeRequested ? '/api/auth/verify' : '/api/auth/login',
+        '/api/auth/login',
         {
           method: 'POST',
           credentials: 'same-origin',
@@ -35,11 +34,10 @@ function AuthPage({ mode }) {
             'Content-Type': 'application/json',
             'X-CSRF-Token': csrfToken,
           },
-          body: JSON.stringify(
-            codeRequested
-              ? { email, code: formData.get('code') }
-              : { email: enteredEmail },
-          ),
+          body: JSON.stringify({
+            email: enteredEmail,
+            password: formData.get('password'),
+          }),
         },
       )
       const result = await response.json()
@@ -49,13 +47,7 @@ function AuthPage({ mode }) {
         return
       }
 
-      if (codeRequested) {
-        window.location.assign(result.redirectTo)
-      } else {
-        setEmail(enteredEmail)
-        setCodeRequested(true)
-        setNotice(result.message)
-      }
+      window.location.assign(result.redirectTo)
     } catch {
       setNotice('Unable to reach the sign-in service. Please try again.')
     } finally {
@@ -103,7 +95,7 @@ function AuthPage({ mode }) {
           <p className="auth-intro">
             {isSignup
               ? 'MEAL AGI accounts are created by a platform superadmin.'
-              : 'We’ll email you a one-time verification code.'}
+              : 'Sign in with your MEAL AGI email and password.'}
           </p>
 
           {isSignup ? (
@@ -122,7 +114,6 @@ function AuthPage({ mode }) {
               <label htmlFor="email">Work email</label>
               <input
                 autoComplete="email"
-                disabled={codeRequested}
                 id="email"
                 name="email"
                 onChange={(event) => setEmail(event.target.value)}
@@ -131,49 +122,24 @@ function AuthPage({ mode }) {
                 type="email"
                 value={email}
               />
-
-              {codeRequested && (
-                <label htmlFor="code">
-                  Six-digit verification code
-                  <input
-                    autoComplete="one-time-code"
-                    id="code"
-                    inputMode="numeric"
-                    maxLength={6}
-                    name="code"
-                    pattern="[0-9]{6}"
-                    placeholder="000000"
-                    required
-                  />
-                </label>
-              )}
+              <label htmlFor="password">Password</label>
+              <input
+                autoComplete="current-password"
+                id="password"
+                name="password"
+                placeholder="Enter your password"
+                required
+                type="password"
+              />
 
               <button
                 className="auth-submit"
                 disabled={submitting}
                 type="submit"
               >
-                {submitting
-                  ? codeRequested
-                    ? 'Verifying…'
-                    : 'Sending code…'
-                  : codeRequested
-                    ? 'Verify code and sign in'
-                    : 'Send verification code'}
+                {submitting ? 'Signing in…' : 'Sign in'}
                 <span aria-hidden="true">→</span>
               </button>
-              {codeRequested && (
-                <button
-                  className="auth-switch"
-                  onClick={() => {
-                    setCodeRequested(false)
-                    setNotice('')
-                  }}
-                  type="button"
-                >
-                  Use a different email
-                </button>
-              )}
               <p className="auth-status" aria-live="polite" role="status">
                 {notice}
               </p>

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { pool } from '../db/pool.js'
-import { resendConfigured } from '../email/resend.js'
 import { requestMetricsSnapshot } from './request-metrics.js'
 
 const CHECK_INTERVAL_SECONDS = 60
@@ -268,9 +267,7 @@ async function loadMaintenanceWindowComponents() {
 
 function baseComponentState(key) {
   if (key === 'notifications') {
-    return resendConfigured
-      ? { state: 'healthy', detailCode: 'provider_configured' }
-      : { state: 'unavailable', detailCode: 'provider_not_configured' }
+    return { state: 'unavailable', detailCode: 'provider_removed' }
   }
   if (key === 'identity_provider') {
     return { state: 'unknown', detailCode: 'not_enabled' }

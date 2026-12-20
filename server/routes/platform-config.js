@@ -1,18 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { requireCsrf } from '../auth/csrf.js'
-import {
-  generateEmailCode,
-  hashEmailCode,
-  matchesEmailCode,
-} from '../auth/email-code.js'
+import { matchesEmailCode } from '../auth/email-code.js'
 import {
   requireAnyPlatformPermission,
   requirePlatformPermission,
 } from '../auth/session.js'
 import { pool } from '../db/pool.js'
-import { resendConfigured, sendEmailCode } from '../email/resend.js'
 import {
   CONFIG_STEP_UP_MINUTES,
   ConfigError,
@@ -212,12 +207,6 @@ function saveSession(request) {
   })
 }
 
-function maskEmail(email) {
-  if (typeof email !== 'string' || !email.includes('@')) return 'your email address'
-  const [name, domain] = email.split('@')
-  return `${name.slice(0, 2)}${'*'.repeat(Math.max(3, name.length - 2))}@${domain}`
-}
-
 function parsePaging(request) {
   const page = Number.parseInt(request.query.page, 10) || 1
   const pageSize = Number.parseInt(request.query.pageSize, 10) || 25
@@ -316,47 +305,11 @@ router.post(
   stepUpLimiter,
   requireCsrf,
   stepUpPermission,
-  route(async (request, response) => {
-    if (!resendConfigured) {
-      throw new ConfigError(
-        'Step-up email is not configured. Contact the platform administrator.',
-        503,
-      )
-    }
-    const actor = await resolveActor(request)
-    const id = randomUUID()
-    const code = generateEmailCode()
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000)
-    await pool.query(
-      `INSERT INTO config_step_up_challenges
-        (id, platform_user_id, email, code_hash, expires_at)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [
-        id,
-        actor.platformUserId,
-        actor.email,
-        hashEmailCode(id, actor.email.toLowerCase(), code),
-        expiresAt.toISOString(),
-      ],
+  route(async () => {
+    throw new ConfigError(
+      'Email step-up is no longer supported. Use password authentication.',
+      410,
     )
-    try {
-      await sendEmailCode({ challengeId: id, email: actor.email, code })
-    } catch {
-      await pool.query(
-        'UPDATE config_step_up_challenges SET consumed_at = NOW() WHERE id = $1',
-        [id],
-      )
-      throw new ConfigError(
-        'The step-up verification email could not be delivered. Try again later.',
-        503,
-      )
-    }
-    sendJson(response, 201, {
-      challengeId: id,
-      expiresAt: expiresAt.toISOString(),
-      destination: maskEmail(actor.email),
-      stepUpMinutes: CONFIG_STEP_UP_MINUTES,
-    })
   }),
 )
 

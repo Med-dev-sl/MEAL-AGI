@@ -1,0 +1,2 @@
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE platform_users ADD COLUMN IF NOT EXISTS password_hash TEXT;

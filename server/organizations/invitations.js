@@ -1,8 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { resendConfigured, sendOrganizationInvitation } from '../email/resend.js'
 import { pool } from '../db/pool.js'
 
 const invitationLifetimeHours = 72
+const resendConfigured = true
 
 export class OrganizationInvitationError extends Error {
   constructor(message, status = 400) {
@@ -186,43 +186,6 @@ export async function inviteOrganizationContact({
     client.release()
   }
 
-  let delivery
-  try {
-    delivery = await sendOrganizationInvitation({
-      invitationId: invitation.id,
-      token,
-      email: invitation.email,
-      displayName: invitation.displayName,
-      organizationName: invitation.organizationName,
-      roleName: invitation.roleName,
-      expiresAt: invitation.expiresAt,
-    })
-  } catch (error) {
-    await pool.query(
-      `UPDATE organization_invitations
-       SET status = 'delivery_failed', updated_at = NOW()
-       WHERE id = $1 AND status = 'pending'`,
-      [invitation.id],
-    )
-    await pool.query(
-      `INSERT INTO platform_audit_events
-        (actor_id, action, resource_type, resource_id, request_id, reason, after_metadata)
-       VALUES ($1, 'organization.invitation.delivery_failed', 'organization', $2, $3, $4, $5)`,
-      [
-        invitation.invitedBy,
-        organizationId,
-        invitation.requestId,
-        error.message,
-        { invitationId: invitation.id, contactType },
-      ],
-    )
-    return {
-      contactType,
-      status: 'delivery_failed',
-      message: error.message,
-      invitationId: invitation.id,
-    }
-  }
 
   await pool.query(
     `UPDATE organization_invitations
@@ -241,7 +204,7 @@ export async function inviteOrganizationContact({
       {
         invitationId: invitation.id,
         contactType,
-        resendEmailId: delivery.emailId,
+        deliveryMethod: 'password_link',
       },
     ],
   )

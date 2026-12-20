@@ -49,9 +49,9 @@ function PlatformInvitationNotice() {
     }
   }, [])
 
-  async function verifyCode(event) {
+  async function verifyPassword(event) {
     event.preventDefault()
-    const code = new FormData(event.currentTarget).get('code')
+    const password = new FormData(event.currentTarget).get('password')
     setStarting(true)
     setMessage('')
     setNotice('')
@@ -69,13 +69,13 @@ function PlatformInvitationNotice() {
           'Content-Type': 'application/json',
           'X-CSRF-Token': csrfResult.csrfToken,
         },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ password }),
       })
       const result = await response.json()
-      if (!response.ok) throw new Error(result.error ?? 'Could not verify the email code.')
+      if (!response.ok) throw new Error(result.error ?? 'Could not set the password.')
       window.location.assign(result.redirectTo)
     } catch (error) {
-      setMessage(error.message || 'Could not verify the email code.')
+      setMessage(error.message || 'Could not set the password.')
     } finally {
       setStarting(false)
     }
@@ -94,14 +94,8 @@ function PlatformInvitationNotice() {
           <h1 id="invitation-notice-title">
             {invitation ? 'Accept your platform invitation' : 'Platform access'}
           </h1>
-          <p>
-            Verify the invited email address with a one-time code sent through
-            Resend. The code expires after 10 minutes and can only be used once.
-          </p>
-          <p>
-            No password or identity provider is used. The invitation is single
-            use and expires according to the invitation email.
-          </p>
+          <p>Set a password to activate your invited platform account.</p>
+          <p>The invitation is single use and expires after 72 hours.</p>
           {message && <p className="pum-error" role="alert">{message}</p>}
           {notice && <p className="pum-notice" role="status">{notice}</p>}
           {invitation && !codeSent ? (
@@ -111,28 +105,28 @@ function PlatformInvitationNotice() {
               onClick={() => startAcceptance(invitation)}
               type="button"
             >
-              {starting ? 'Sending verification code…' : 'Send verification code'}
+              {starting ? 'Opening invitation…' : 'Continue'}
             </button>
           ) : invitation ? (
-            <form className="pum-invite-form" onSubmit={verifyCode}>
+            <form className="pum-invite-form" onSubmit={verifyPassword}>
               <label>
-                Six-digit verification code
+                Password
                 <input
-                  autoComplete="one-time-code"
-                  inputMode="numeric"
-                  maxLength={6}
-                  name="code"
-                  pattern="[0-9]{6}"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={128}
+                  name="password"
+                  type="password"
                   required
                 />
               </label>
               <button className="pum-primary-button" disabled={starting} type="submit">
-                {starting ? 'Verifying…' : 'Verify code and accept invitation'}
+                {starting ? 'Creating account…' : 'Set password and accept invitation'}
               </button>
             </form>
           ) : (
             <a className="pum-primary-button" href="/platform/login">
-              Sign in with email code
+              Sign in with password
             </a>
           )}
           <a href="/">Return to MEAL AGI</a>

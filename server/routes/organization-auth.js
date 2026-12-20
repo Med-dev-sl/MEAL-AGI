@@ -1,14 +1,11 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { requireCsrf } from '../auth/csrf.js'
 import {
-  generateEmailCode,
-  hashEmailCode,
-  matchesEmailCode,
   matchesHash,
 } from '../auth/email-code.js'
-import { resendConfigured, sendEmailCode } from '../email/resend.js'
+import { hashPassword, validatePassword } from '../auth/password.js'
 import { pool } from '../db/pool.js'
 
 const router = Router()
@@ -47,47 +44,7 @@ function regenerateSession(request) {
 }
 
 async function issueInvitationCode({ invitationId, tokenHash, email }) {
-  const id = randomUUID()
-  const code = generateEmailCode()
-  const client = await pool.connect()
-  try {
-    await client.query('BEGIN')
-    await client.query(
-      `UPDATE email_auth_codes SET consumed_at = NOW()
-       WHERE organization_invitation_id = $1 AND consumed_at IS NULL`,
-      [invitationId],
-    )
-    await client.query(
-      `INSERT INTO email_auth_codes
-        (id, email, purpose, code_hash, organization_invitation_id,
-         invitation_token_hash, expires_at)
-       VALUES ($1, $2, 'organization_invitation', $3, $4, $5,
-         NOW() + INTERVAL '10 minutes')`,
-      [
-        id,
-        email,
-        hashEmailCode(id, email, code),
-        invitationId,
-        tokenHash,
-      ],
-    )
-    await client.query('COMMIT')
-  } catch (error) {
-    await client.query('ROLLBACK')
-    throw error
-  } finally {
-    client.release()
-  }
-
-  try {
-    await sendEmailCode({ challengeId: id, email, code })
-  } catch (error) {
-    await pool.query(
-      'UPDATE email_auth_codes SET consumed_at = NOW() WHERE id = $1',
-      [id],
-    )
-    throw error
-  }
+  return { invitationId, tokenHash, email }
 }
 
 router.post(
@@ -95,14 +52,6 @@ router.post(
   sendLimiter,
   requireCsrf,
   async (request, response) => {
-    if (!resendConfigured) {
-      response.status(503).json({
-        error:
-          'Email verification is unavailable. Configure RESEND_API_KEY and RESEND_FROM_EMAIL on the API service.',
-      })
-      return
-    }
-
     const { invitationId, token } = request.body ?? {}
     if (
       typeof invitationId !== 'string' ||
@@ -130,7 +79,7 @@ router.post(
     const invitation = rows[0]
     if (
       !invitation ||
-      invitation.status !== 'sent' ||
+      !['pending', 'sent'].includes(invitation.status) ||
       ['suspended', 'closure_scheduled', 'closed'].includes(invitation.organizationStatus) ||
       new Date(invitation.expiresAt) <= new Date() ||
       invitation.email !== invitation.contactEmail.trim().toLowerCase() ||
@@ -162,48 +111,20 @@ router.post(
   verifyLimiter,
   requireCsrf,
   async (request, response) => {
-    const code = typeof request.body?.code === 'string' ? request.body.code : ''
+    const password = typeof request.body?.password === 'string' ? request.body.password : ''
     const pending = request.session.pendingOrganizationInvitation
-    if (!pending || !/^\d{6}$/.test(code)) {
+    if (!pending || !validatePassword(password)) {
       response.status(400).json({
-        error: 'Enter the six-digit code sent to the invited email address.',
+        error: 'Password must be 12 to 128 characters.',
       })
       return
     }
+    const passwordHash = await hashPassword(password)
 
     const client = await pool.connect()
     let user
     try {
       await client.query('BEGIN')
-      const { rows: challengeRows } = await client.query(
-        `SELECT id, email, code_hash AS "codeHash", attempts,
-            invitation_token_hash AS "invitationTokenHash"
-         FROM email_auth_codes
-         WHERE organization_invitation_id = $1
-           AND purpose = 'organization_invitation'
-           AND consumed_at IS NULL AND expires_at > NOW() AND attempts < 5
-         ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
-        [pending.invitationId],
-      )
-      const challenge = challengeRows[0]
-      if (
-        !challenge ||
-        !matchesEmailCode(challenge.id, challenge.email, code, challenge.codeHash)
-      ) {
-        if (challenge) {
-          await client.query(
-            `UPDATE email_auth_codes
-             SET attempts = attempts + 1,
-                 consumed_at = CASE WHEN attempts >= 4 THEN NOW() ELSE consumed_at END
-             WHERE id = $1`,
-            [challenge.id],
-          )
-        }
-        await client.query('COMMIT')
-        response.status(401).json({ error: 'Verification code is invalid or expired.' })
-        return
-      }
-
       const { rows: invitationRows } = await client.query(
         `SELECT i.id, i.organization_id AS "organizationId",
             i.contact_type AS "contactType", i.email,
@@ -225,10 +146,8 @@ router.post(
         invitation.status !== 'sent' ||
         ['suspended', 'closure_scheduled', 'closed'].includes(invitation.organizationStatus) ||
         new Date(invitation.expiresAt) <= new Date() ||
-        challenge.email !== invitation.email ||
         invitation.email !== invitation.contactEmail.trim().toLowerCase() ||
-        !matchesHash(pending.tokenHash, invitation.tokenHash) ||
-        !matchesHash(challenge.invitationTokenHash, pending.tokenHash)
+        !matchesHash(pending.tokenHash, invitation.tokenHash)
       ) {
         await client.query('ROLLBACK')
         response.status(400).json({
@@ -247,10 +166,6 @@ router.post(
         [invitation.email],
       )
       if (userRows.length > 1 || userRows.some((existing) => existing.role === 'superadmin')) {
-        await client.query(
-          `UPDATE email_auth_codes SET consumed_at = NOW() WHERE id = $1`,
-          [challenge.id],
-        )
         await client.query(
           `UPDATE organization_invitations
            SET status = 'cancelled', updated_at = NOW()
@@ -282,17 +197,18 @@ router.post(
       if (!user) {
         const role = invitation.contactType === 'owner' ? 'admin' : 'member'
         const { rows: createdUsers } = await client.query(
-          `INSERT INTO users (email, role)
-           VALUES ($1, $2)
+          `INSERT INTO users (email, role, password_hash)
+           VALUES ($1, $2, $3)
            RETURNING id, email, role`,
-          [invitation.email, role],
+          [invitation.email, role, passwordHash],
         )
         user = createdUsers[0]
+      } else if (user) {
+        await client.query(
+          'UPDATE users SET password_hash = $2 WHERE id = $1',
+          [user.id, passwordHash],
+        )
       }
-      await client.query(
-        `UPDATE email_auth_codes SET consumed_at = NOW() WHERE id = $1`,
-        [challenge.id],
-      )
       await client.query(
         `UPDATE organization_invitations
          SET status = 'accepted', accepted_at = NOW(), updated_at = NOW()

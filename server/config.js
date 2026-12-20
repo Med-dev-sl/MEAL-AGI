@@ -4,8 +4,6 @@ export const port = Number(process.env.PORT ?? 3001)
 export const databaseUrl = process.env.DATABASE_URL
 export const sessionSecret = process.env.SESSION_SECRET
 export const isProduction = process.env.NODE_ENV === 'production'
-export const resendApiKey = process.env.RESEND_API_KEY
-export const resendFromEmail = process.env.RESEND_FROM_EMAIL
 export const appBaseUrl = process.env.APP_BASE_URL ?? 'http://localhost:5173'
 
 if (!databaseUrl) {
@@ -24,8 +22,3 @@ if (
   throw new Error('APP_BASE_URL must be an HTTPS URL in production.')
 }
 
-if (isProduction && (!resendApiKey || !resendFromEmail)) {
-  throw new Error(
-    'Production email-code authentication requires RESEND_API_KEY and RESEND_FROM_EMAIL.',
-  )
-}

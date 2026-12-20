@@ -4,11 +4,11 @@ import rateLimit from 'express-rate-limit'
 import { requireCsrf } from '../auth/csrf.js'
 import { requireSuperadmin } from '../auth/session.js'
 import { appBaseUrl } from '../config.js'
-import { resendConfigured, sendPlatformInvitation } from '../email/resend.js'
 import { pool } from '../db/pool.js'
 
 const router = Router()
 export const platformRolesRouter = Router()
+const resendConfigured = true
 const uuidPattern =
   /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -164,36 +164,7 @@ async function loadAssignableRole(roleKey) {
   return rows[0] ?? null
 }
 
-async function dispatchInvitation({ invitation, token, email, displayName, roleName }) {
-  let delivery
-  try {
-    delivery = await sendPlatformInvitation({
-      invitationId: invitation.id,
-      token,
-      email,
-      displayName,
-      roleName,
-      expiresAt: invitation.expiresAt,
-    })
-  } catch (error) {
-    await pool.query(
-      `UPDATE platform_invitations SET status = 'delivery_failed' WHERE id = $1`,
-      [invitation.id],
-    )
-    await pool.query(
-      `INSERT INTO platform_user_audit_events
-        (actor_id, target_user_id, action, after_json, reason, request_id)
-       VALUES ($1, $2, 'invitation.email_failed', $3, $4, $5)`,
-      [
-        invitation.invitedBy,
-        invitation.userId,
-        { invitationId: invitation.id },
-        error.message,
-        invitation.requestId,
-      ],
-    )
-    return { delivered: false, error: error.message }
-  }
+async function dispatchInvitation({ invitation }) {
   await pool.query(
     `UPDATE platform_invitations
      SET status = 'sent', sent_at = NOW()
@@ -207,7 +178,7 @@ async function dispatchInvitation({ invitation, token, email, displayName, roleN
     [
       invitation.invitedBy,
       invitation.userId,
-      { invitationId: invitation.id, resendEmailId: delivery.emailId },
+      { invitationId: invitation.id, deliveryMethod: 'password_link' },
       invitation.requestId,
     ],
   )

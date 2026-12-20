@@ -143,7 +143,7 @@ router.post(
       const invitation = invitationRows[0]
       if (
         !invitation ||
-        invitation.status !== 'sent' ||
+        !['pending', 'sent'].includes(invitation.status) ||
         ['suspended', 'closure_scheduled', 'closed'].includes(invitation.organizationStatus) ||
         new Date(invitation.expiresAt) <= new Date() ||
         invitation.email !== invitation.contactEmail.trim().toLowerCase() ||

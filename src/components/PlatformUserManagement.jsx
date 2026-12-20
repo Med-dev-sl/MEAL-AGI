@@ -355,18 +355,9 @@ function PlatformUserManagement() {
 
       {configuration && (
         <div className="pum-readiness" role="status">
-          <span className={configuration.emailConfigured ? 'is-ready' : 'is-missing'}>
-            Resend {configuration.emailConfigured ? 'connected' : 'not configured'}
-          </span>
-          <strong>All platform accounts use one-time email verification codes.</strong>
+          <span className="is-ready">Password authentication</span>
+          <strong>Platform accounts use email and password sign-in.</strong>
         </div>
-      )}
-      {!configuration?.emailConfigured && (
-        <p className="pum-info" role="note">
-          Invitations and sign-in codes need Resend. Set <code>RESEND_API_KEY</code> and
-          verified <code>RESEND_FROM_EMAIL</code> in the server environment, then restart
-          the API.
-        </p>
       )}
       {error && <p className="pum-error" role="alert">{error}</p>}
       {notice && <p className="pum-notice" role="status">{notice}</p>}

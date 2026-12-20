@@ -594,13 +594,9 @@ function IntegrationsAI() {
                         environment: isOllama ? 'development' : form.environment,
                         endpointUrl: isOllama
                           ? 'http://host.docker.internal:11434'
-                          : providerKey === 'resend'
-                            ? 'https://api.resend.com'
-                            : 'https://api.openai.com/v1',
+                          : 'https://api.openai.com/v1',
                         region: isOllama ? 'local' : 'us',
-                        scopes: providerKey === 'resend'
-                          ? 'email.send,email.verify'
-                          : 'ai.inference,ai.models.read',
+                        scopes: 'ai.inference,ai.models.read',
                         secretId: isOllama ? '' : form.secretId,
                       }
                     })}

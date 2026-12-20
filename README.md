@@ -2,13 +2,11 @@
 
 ## Local development
 
-Requirements: Node.js, Docker with the Compose plugin, and a Resend account with
-a verified sender identity.
+Requirements: Node.js and Docker with the Compose plugin.
 
 1. Copy `.env.example` to `.env`.
 2. Set `SESSION_SECRET` in `.env` to a random value of at least 32 bytes (for
-   example, generate one with `openssl rand -hex 32`). Set `RESEND_API_KEY` and
-   `RESEND_FROM_EMAIL` to a Resend API key and verified sender.
+   example, generate one with `openssl rand -hex 32`).
 
 ## Run the full stack with Docker Compose
 
@@ -75,10 +73,8 @@ parameterized database queries. Cookies are marked `Secure` when
 `NODE_ENV=production`. Public account creation is disabled; provision accounts
 through a trusted administrative process.
 
-All sign-ins use a single-use six-digit email code sent through Resend. Codes
-expire after 10 minutes, are stored as keyed hashes, and have a limited number
-of verification attempts. Email is the only authentication factor; the
-application does not enforce MFA.
+All sign-ins use an email address and password. Passwords are hashed with
+Node.js `scrypt` and are never stored in plaintext.
 
 ## Superadmin organization management
 
@@ -185,12 +181,9 @@ replacement invitation and invalidates the prior one.
 Invitation creation, delivery, resend, expiry, and cancellation events are
 recorded in an append-only audit table.
 
-To send mail, configure `RESEND_API_KEY` and `RESEND_FROM_EMAIL` in the local
-server environment using a sender identity verified with Resend. Set
-`APP_BASE_URL` to the frontend origin used by invitation links, then restart the
-API. Never commit the `.env` file or put the Resend key in frontend code. The
-directory reports whether Resend is configured and delivery errors are shown
-to the operator.
+Set `APP_BASE_URL` to the frontend origin used by invitation links, then
+restart the API. Never commit the `.env` file. Invitations are accepted through
+a password setup link.
 
 Platform sessions are server-side, checked against current account status and
 role assignments on each request, and expire after 30 minutes. The
@@ -421,8 +414,6 @@ Set these environment variables on the web service:
 | `DATABASE_URL` | Render PostgreSQL **internal** connection string |
 | `SESSION_SECRET` | At least 32 random bytes, e.g. `openssl rand -hex 32` |
 | `APP_BASE_URL` | The Vercel production URL, e.g. `https://meal-agi.vercel.app` |
-| `RESEND_API_KEY` | Resend API key |
-| `RESEND_FROM_EMAIL` | A sender on a domain verified in Resend, e.g. `MEAL AGI <verified-sender@your-domain.org>` |
 | `BOOTSTRAP_SUPERADMIN_EMAIL` | Email for the first superadmin; created once on startup when no superadmin exists |
 
 Database migrations run automatically when the service starts. Set
@@ -476,8 +467,7 @@ the frontend.
   may be slow. Use a paid instance for production.
 - Render’s free PostgreSQL plan is time-limited. Use a paid database for
   production data.
-- Resend requires a verified sender; use a domain you control for real users.
-- Keep `DATABASE_URL`, `SESSION_SECRET`, and `RESEND_API_KEY` only in Render’s
+- Keep `DATABASE_URL` and `SESSION_SECRET` only in Render’s
   environment settings. Never expose them through Vite variables.
 - The API listens on `0.0.0.0` and trusts one reverse-proxy hop in production so
   secure cookies and rate limiting work behind Render/Vercel.

@@ -349,7 +349,7 @@ router.post(
   async (request, response, next) => {
     if (!resendConfigured) {
       response.status(503).json({
-        error: 'Invitation delivery requires Resend. Configure RESEND_API_KEY and RESEND_FROM_EMAIL in the server environment and restart the API.',
+        error: 'Password invitation acceptance is unavailable.',
       })
       return
     }
@@ -611,7 +611,7 @@ router.post(
   async (request, response, next) => {
     if (!resendConfigured) {
       response.status(503).json({
-        error: 'Invitation delivery requires Resend. Configure RESEND_API_KEY and RESEND_FROM_EMAIL in the server environment and restart the API.',
+        error: 'Password invitation acceptance is unavailable.',
       })
       return
     }

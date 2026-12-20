@@ -19,6 +19,7 @@ export async function getSessionUser(request) {
          AND session.access_expires_at > NOW()
          AND session.revoked_at IS NULL
          AND user_account.role IN ('admin', 'member')
+         AND user_account.must_change_password = FALSE
        LIMIT 1`,
       [tokenHash],
     )
@@ -67,7 +68,8 @@ export async function getSessionUser(request) {
   if (!request.session.userId) return null
 
   const { rows } = await pool.query(
-    'SELECT id, email, role FROM users WHERE id = $1',
+    `SELECT id, email, role FROM users
+     WHERE id = $1 AND must_change_password = FALSE`,
     [request.session.userId],
   )
   return rows[0] ?? null

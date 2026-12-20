@@ -5,19 +5,19 @@ import { requireCsrf } from '../auth/csrf.js'
 import {
   matchesHash,
 } from '../auth/email-code.js'
-import { hashPassword, validatePassword } from '../auth/password.js'
+import { hashPassword, organizationInitialPassword } from '../auth/password.js'
 import { pool } from '../db/pool.js'
 
 const router = Router()
 const invitationPattern =
   /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
 const tokenPattern = /^[A-Za-z0-9_-]{32,128}$/
-const sendLimiter = rateLimit({
+const invitationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Too many verification-code requests. Try again later.' },
+  message: { error: 'Too many invitation attempts. Try again later.' },
 })
 const verifyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -43,13 +43,9 @@ function regenerateSession(request) {
   })
 }
 
-async function issueInvitationCode({ invitationId, tokenHash, email }) {
-  return { invitationId, tokenHash, email }
-}
-
 router.post(
   '/invitations/start',
-  sendLimiter,
+  invitationLimiter,
   requireCsrf,
   async (request, response) => {
     const { invitationId, token } = request.body ?? {}
@@ -66,7 +62,8 @@ router.post(
     const { rows } = await pool.query(
       `SELECT i.token_hash AS "tokenHash", i.status,
           i.expires_at AS "expiresAt", i.email,
-          o.display_name AS "organizationName", o.status AS "organizationStatus",
+          o.display_name AS "organizationName", o.slug AS "organizationSlug",
+          o.status AS "organizationStatus",
           c.email AS "contactEmail"
        FROM organization_invitations i
        JOIN organizations o ON o.id = i.organization_id
@@ -92,16 +89,11 @@ router.post(
     }
 
     const tokenHash = hashToken(token)
-    await issueInvitationCode({
-      invitationId,
-      tokenHash,
-      email: invitation.email,
-    })
     request.session.pendingOrganizationInvitation = { invitationId, tokenHash }
     await saveSession(request)
     response.setHeader('Cache-Control', 'no-store')
     response.json({
-      message: `A verification code has been sent to the invited email address for ${invitation.organizationName}.`,
+      message: `Invitation verified for ${invitation.organizationName}. Continue to activate your account.`,
     })
   },
 )
@@ -111,18 +103,15 @@ router.post(
   verifyLimiter,
   requireCsrf,
   async (request, response) => {
-    const password = typeof request.body?.password === 'string' ? request.body.password : ''
     const pending = request.session.pendingOrganizationInvitation
-    if (!pending || !validatePassword(password)) {
-      response.status(400).json({
-        error: 'Password must be 12 to 128 characters.',
-      })
+    if (!pending) {
+      response.status(401).json({ error: 'Verify a valid organization invitation first.' })
       return
     }
-    const passwordHash = await hashPassword(password)
 
     const client = await pool.connect()
     let user
+    let requiresPasswordChange
     try {
       await client.query('BEGIN')
       const { rows: invitationRows } = await client.query(
@@ -130,7 +119,8 @@ router.post(
             i.contact_type AS "contactType", i.email,
             i.token_hash AS "tokenHash", i.status,
             i.expires_at AS "expiresAt", i.invited_by AS "invitedBy",
-            o.status AS "organizationStatus", c.email AS "contactEmail"
+            o.slug AS "organizationSlug", o.status AS "organizationStatus",
+            c.email AS "contactEmail"
          FROM organization_invitations i
          JOIN organizations o ON o.id = i.organization_id
          JOIN organization_contacts c
@@ -161,7 +151,9 @@ router.post(
         [invitation.email],
       )
       const { rows: userRows } = await client.query(
-        `SELECT id, email, role FROM users
+        `SELECT id, email, role, password_hash AS "passwordHash",
+            must_change_password AS "mustChangePassword"
+         FROM users
          WHERE LOWER(email) = $1 ORDER BY id LIMIT 2 FOR UPDATE`,
         [invitation.email],
       )
@@ -194,19 +186,28 @@ router.post(
       }
 
       user = userRows[0] ?? null
+      requiresPasswordChange =
+        !user || !user.passwordHash || user.mustChangePassword
       if (!user) {
         const role = invitation.contactType === 'owner' ? 'admin' : 'member'
+        const temporaryPassword = organizationInitialPassword(invitation.organizationSlug)
+        const temporaryPasswordHash = await hashPassword(temporaryPassword)
         const { rows: createdUsers } = await client.query(
-          `INSERT INTO users (email, role, password_hash)
-           VALUES ($1, $2, $3)
+          `INSERT INTO users
+            (email, role, password_hash, must_change_password)
+           VALUES ($1, $2, $3, TRUE)
            RETURNING id, email, role`,
-          [invitation.email, role, passwordHash],
+          [invitation.email, role, temporaryPasswordHash],
         )
         user = createdUsers[0]
-      } else if (user) {
+      } else if (!user.passwordHash) {
+        const temporaryPassword = organizationInitialPassword(invitation.organizationSlug)
+        const temporaryPasswordHash = await hashPassword(temporaryPassword)
         await client.query(
-          'UPDATE users SET password_hash = $2 WHERE id = $1',
-          [user.id, passwordHash],
+          `UPDATE users
+           SET password_hash = $2, must_change_password = TRUE
+           WHERE id = $1`,
+          [user.id, temporaryPasswordHash],
         )
       }
       await client.query(
@@ -244,11 +245,18 @@ router.post(
     }
 
     await regenerateSession(request)
-    request.session.userId = user.id
+    if (requiresPasswordChange) {
+      request.session.passwordChangeUserId = user.id
+    } else {
+      request.session.userId = user.id
+    }
     request.session.csrfToken = randomBytes(32).toString('hex')
     await saveSession(request)
     response.setHeader('Cache-Control', 'no-store')
-    response.json({ redirectTo: '/workspace' })
+    response.json({
+      redirectTo: requiresPasswordChange ? '/change-password' : '/workspace',
+      requiresPasswordChange,
+    })
   },
 )
 

@@ -6,6 +6,7 @@ import PlatformSection from './components/PlatformSection.jsx'
 import PrinciplesSection from './components/PrinciplesSection.jsx'
 import AdminDashboard from './components/AdminDashboard.jsx'
 import AuthPage from './components/AuthPage.jsx'
+import ChangePasswordPage from './components/ChangePasswordPage.jsx'
 import PlatformInvitationNotice from './components/PlatformInvitationNotice.jsx'
 import OrganizationInvitationAccept from './components/OrganizationInvitationAccept.jsx'
 import PlatformStaffConsole from './components/PlatformStaffConsole.jsx'
@@ -24,6 +25,8 @@ function App() {
       document.title = 'Sign in — MEAL AGI'
     } else if (path === '/signup') {
       document.title = 'Request account access — MEAL AGI'
+    } else if (path === '/change-password') {
+      document.title = 'Create a new password — MEAL AGI'
     } else if (path === '/dashboard') {
       document.title = 'Superadmin dashboard — MEAL AGI'
     } else if (path === '/workspace') {
@@ -50,6 +53,7 @@ function App() {
   }, [path])
 
   if (path === '/dashboard') return <AdminDashboard />
+  if (path === '/change-password') return <ChangePasswordPage />
   if (path === '/workspace') return <OrganizationWorkspace />
   if (path === '/platform/invitations/accept') return <PlatformInvitationNotice />
   if (path === '/organization/invitations/accept') return <OrganizationInvitationAccept />

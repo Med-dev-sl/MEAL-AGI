@@ -51,9 +51,11 @@ try {
   }
   const passwordHash = await hashPassword(password)
   const { rows } = await pool.query(
-    `INSERT INTO users (email, role, password_hash)
-     VALUES ($1, 'superadmin', $2)
-     ON CONFLICT (email) DO UPDATE SET role = 'superadmin', password_hash = EXCLUDED.password_hash
+    `INSERT INTO users (email, role, password_hash, must_change_password)
+     VALUES ($1, 'superadmin', $2, FALSE)
+     ON CONFLICT (email) DO UPDATE
+     SET role = 'superadmin', password_hash = EXCLUDED.password_hash,
+         must_change_password = FALSE
      RETURNING id`,
     [email, passwordHash],
   )

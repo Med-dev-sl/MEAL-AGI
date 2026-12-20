@@ -6,7 +6,7 @@ function OrganizationInvitationAccept() {
   const [message, setMessage] = useState('')
   const [notice, setNotice] = useState('')
   const [starting, setStarting] = useState(false)
-  const [codeSent, setCodeSent] = useState(false)
+  const [invitationVerified, setInvitationVerified] = useState(false)
   const [invitation] = useState(() => {
     const fragment = new URLSearchParams(window.location.hash.slice(1))
     const invitationId = fragment.get('invitation')
@@ -47,7 +47,7 @@ function OrganizationInvitationAccept() {
         throw new Error(result.error ?? 'Could not start invitation acceptance.')
       }
       window.history.replaceState(null, '', window.location.pathname)
-      setCodeSent(true)
+      setInvitationVerified(true)
       setNotice(result.message)
     } catch (error) {
       setMessage(error.message || 'Could not start invitation acceptance.')
@@ -56,9 +56,7 @@ function OrganizationInvitationAccept() {
     }
   }
 
-  async function verifyPassword(event) {
-    event.preventDefault()
-    const password = new FormData(event.currentTarget).get('password')
+  async function completeAcceptance() {
     setStarting(true)
     setMessage('')
     setNotice('')
@@ -71,15 +69,15 @@ function OrganizationInvitationAccept() {
           'Content-Type': 'application/json',
           'X-CSRF-Token': csrfToken,
         },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({}),
       })
       const result = await response.json()
       if (!response.ok) {
-        throw new Error(result.error ?? 'Could not set the password.')
+        throw new Error(result.error ?? 'Could not activate this account.')
       }
       window.location.assign(result.redirectTo)
     } catch (error) {
-      setMessage(error.message || 'Could not set the password.')
+      setMessage(error.message || 'Could not activate this account.')
     } finally {
       setStarting(false)
     }
@@ -94,10 +92,13 @@ function OrganizationInvitationAccept() {
           <h1 id="organization-invitation-title">
             {invitation ? 'Accept your workspace invitation' : 'Workspace invitation'}
           </h1>
-          <p>Set a password to activate your invited organization workspace account.</p>
+          <p>
+            Verify the invitation to activate your organization workspace
+            account. You will create a new password on your first sign-in.
+          </p>
           {message && <p className="pum-error" role="alert">{message}</p>}
           {notice && <p className="pum-notice" role="status">{notice}</p>}
-          {invitation && !codeSent ? (
+          {invitation && !invitationVerified ? (
             <button
               className="pum-primary-button"
               disabled={starting}
@@ -107,25 +108,17 @@ function OrganizationInvitationAccept() {
               {starting ? 'Opening invitation…' : 'Continue'}
             </button>
           ) : invitation ? (
-            <form className="pum-invite-form" onSubmit={verifyPassword}>
-              <label>
-                Password
-                <input
-                  autoComplete="new-password"
-                  minLength={12}
-                  maxLength={128}
-                  name="password"
-                  type="password"
-                  required
-                />
-              </label>
-              <button className="pum-primary-button" disabled={starting} type="submit">
-                {starting ? 'Creating account…' : 'Set password and accept invitation'}
-              </button>
-            </form>
+            <button
+              className="pum-primary-button"
+              disabled={starting}
+              onClick={completeAcceptance}
+              type="button"
+            >
+              {starting ? 'Activating account…' : 'Accept invitation'}
+            </button>
           ) : (
             <a className="pum-primary-button" href="/login">
-              Sign in with email code
+              Sign in with password
             </a>
           )}
           <a href="/">Return to MEAL AGI</a>

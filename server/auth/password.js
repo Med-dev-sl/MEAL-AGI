@@ -9,9 +9,17 @@ export function validatePassword(password) {
     password.length <= 128
 }
 
+export function organizationInitialPassword(slug, year = new Date().getFullYear()) {
+  const prefix = slug.replace(/[^a-z0-9]/gi, '').slice(0, 4).toUpperCase()
+  if (!prefix || !Number.isInteger(year) || year < 1000 || year > 9999) {
+    throw new Error('Organization slug or password year is invalid.')
+  }
+  return `${prefix}${year}`
+}
+
 export async function hashPassword(password) {
-  if (!validatePassword(password)) {
-    throw new Error('Password must be 12 to 128 characters.')
+  if (typeof password !== 'string' || password.length === 0 || password.length > 128) {
+    throw new Error('Password must be 1 to 128 characters.')
   }
   const salt = randomBytes(16).toString('hex')
   const derived = await scryptAsync(password, salt, 64)

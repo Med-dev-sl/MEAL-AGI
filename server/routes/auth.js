@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import { requireCsrf, issueCsrfToken } from '../auth/csrf.js'
-import { verifyPassword } from '../auth/password.js'
+import { hashPassword, validatePassword, verifyPassword } from '../auth/password.js'
 import { getSessionUser } from '../auth/session.js'
 import { pool } from '../db/pool.js'
 import { isProduction } from '../config.js'
@@ -61,7 +61,8 @@ router.post('/mobile/login', mobileLoginLimiter, async (request, response) => {
     return
   }
   const { rows } = await pool.query(
-    `SELECT u.id, u.email, u.role, u.password_hash AS "passwordHash"
+    `SELECT u.id, u.email, u.role, u.password_hash AS "passwordHash",
+        u.must_change_password AS "mustChangePassword"
      FROM users u
      WHERE LOWER(u.email) = $1 AND u.role IN ('admin', 'member')
        AND EXISTS (
@@ -82,6 +83,13 @@ router.post('/mobile/login', mobileLoginLimiter, async (request, response) => {
   const user = rows[0]
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     response.status(401).json({ error: 'Email or password is incorrect.' })
+    return
+  }
+  if (user.mustChangePassword) {
+    response.status(403).json({
+      error: 'Your password must be changed before mobile sign-in.',
+      requiresPasswordChange: true,
+    })
     return
   }
 
@@ -161,7 +169,8 @@ router.post('/mobile/refresh', mobileVerifyLimiter, async (request, response) =>
     }
     const { rows: userRows } = await client.query(
       `SELECT id, email, role FROM users
-       WHERE id = $1 AND role IN ('admin', 'member')`,
+       WHERE id = $1 AND role IN ('admin', 'member')
+         AND must_change_password = FALSE`,
       [session.userId],
     )
     if (!userRows[0]) {
@@ -228,7 +237,8 @@ router.post('/login', loginLimiter, requireCsrf, async (request, response) => {
   }
 
   const { rows: users } = await pool.query(
-    `SELECT id, email, role, password_hash AS "passwordHash"
+    `SELECT id, email, role, password_hash AS "passwordHash",
+        must_change_password AS "mustChangePassword"
      FROM users WHERE LOWER(email) = $1 ORDER BY id LIMIT 1`,
     [email],
   )
@@ -248,6 +258,20 @@ router.post('/login', loginLimiter, requireCsrf, async (request, response) => {
 
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     response.status(401).json({ error: 'Email or password is incorrect.' })
+    return
+  }
+
+  if (['admin', 'member'].includes(user.role) && user.mustChangePassword) {
+    await regenerateSession(request)
+    request.session.passwordChangeUserId = user.id
+    request.session.csrfToken = randomBytes(32).toString('hex')
+    await saveSession(request)
+    response.setHeader('Cache-Control', 'no-store')
+    response.json({
+      user: { email: user.email, role: user.role },
+      redirectTo: '/change-password',
+      requiresPasswordChange: true,
+    })
     return
   }
 
@@ -277,6 +301,61 @@ router.post('/login', loginLimiter, requireCsrf, async (request, response) => {
           ? '/platform/console'
           : '/workspace',
   })
+})
+
+router.post('/change-password', requireCsrf, async (request, response) => {
+  const password = typeof request.body?.password === 'string' ? request.body.password : ''
+  const passwordChangeUserId = request.session.passwordChangeUserId
+  if (!passwordChangeUserId) {
+    response.status(401).json({ error: 'Sign in is required to change this password.' })
+    return
+  }
+  if (!validatePassword(password)) {
+    response.status(400).json({ error: 'Password must be 12 to 128 characters.' })
+    return
+  }
+
+  const { rows: accountRows } = await pool.query(
+    `SELECT password_hash AS "passwordHash"
+     FROM users
+     WHERE id = $1 AND role IN ('admin', 'member')
+       AND must_change_password = TRUE`,
+    [passwordChangeUserId],
+  )
+  if (!accountRows[0]) {
+    response.status(409).json({ error: 'This password change is no longer required. Sign in again.' })
+    return
+  }
+  if (await verifyPassword(password, accountRows[0].passwordHash)) {
+    response.status(400).json({ error: 'Choose a password different from your temporary password.' })
+    return
+  }
+
+  const passwordHash = await hashPassword(password)
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET password_hash = $2, must_change_password = FALSE
+     WHERE id = $1 AND role IN ('admin', 'member')
+       AND must_change_password = TRUE
+     RETURNING id, role`,
+    [passwordChangeUserId, passwordHash],
+  )
+  if (!rows[0]) {
+    response.status(409).json({ error: 'This password change is no longer required. Sign in again.' })
+    return
+  }
+  await pool.query(
+    `UPDATE mobile_auth_sessions SET revoked_at = NOW()
+     WHERE user_id = $1 AND revoked_at IS NULL`,
+    [rows[0].id],
+  )
+
+  await regenerateSession(request)
+  request.session.userId = rows[0].id
+  request.session.csrfToken = randomBytes(32).toString('hex')
+  await saveSession(request)
+  response.setHeader('Cache-Control', 'no-store')
+  response.json({ redirectTo: '/workspace' })
 })
 
 router.get('/me', async (request, response) => {

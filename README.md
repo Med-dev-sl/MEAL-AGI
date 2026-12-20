@@ -75,6 +75,9 @@ through a trusted administrative process.
 
 All sign-ins use an email address and password. Passwords are hashed with
 Node.js `scrypt` and are never stored in plaintext.
+New NGO accounts receive a temporary password based on the first four
+alphanumeric characters of the organization slug and the current year. They
+must choose a different password before entering the workspace.
 
 ## Superadmin organization management
 

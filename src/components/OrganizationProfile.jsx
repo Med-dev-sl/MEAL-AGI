@@ -12,6 +12,7 @@ const actionLabels = {
   'organization.created': 'Organization workspace created',
   'organization.updated': 'Organization details updated',
   'organization.archived': 'Organization archived',
+  'organization.approved': 'Organization approved',
   'organization.reopened': 'Organization reopened',
   'organization.account_password_reset': 'Organization account password reset',
   'organization.logo_updated': 'Organization logo updated',

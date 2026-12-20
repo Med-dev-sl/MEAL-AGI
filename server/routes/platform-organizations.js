@@ -341,8 +341,9 @@ router.post(
         return
       }
       await client.query(
-        `INSERT INTO organizations (id, slug, display_name, legal_name, country)
-         VALUES ($1, $2, $3, $4, $5)`,
+        `INSERT INTO organizations
+          (id, slug, display_name, legal_name, country, status)
+         VALUES ($1, $2, $3, $4, $5, 'active')`,
         [id, slug, input.displayName, input.legalName, input.country],
       )
       await client.query(
@@ -434,34 +435,48 @@ router.post(
       loginCredentials = []
       for (const group of accountGroups.values()) {
         const existingUser = usersByEmail.get(group.email)?.[0]
-        if (existingUser && existingUser.passwordHash) {
-          loginCredentials.push({
-            ...group,
-            status: 'existing',
-            temporaryPassword: null,
-          })
-          continue
+        let accountId = existingUser?.id
+        let credentialStatus = 'existing'
+        let accountTemporaryPassword = null
+        if (!existingUser || !existingUser.passwordHash) {
+          if (existingUser) {
+            await client.query(
+              `UPDATE users
+               SET password_hash = $2, must_change_password = TRUE
+               WHERE id = $1`,
+              [existingUser.id, temporaryPasswordHash],
+            )
+            credentialStatus = 'password_set'
+          } else {
+            const { rows: createdUsers } = await client.query(
+              `INSERT INTO users
+                (email, role, password_hash, must_change_password)
+               VALUES ($1, $2, $3, TRUE)
+               RETURNING id`,
+              [group.email, group.role, temporaryPasswordHash],
+            )
+            accountId = createdUsers[0].id
+            credentialStatus = 'created'
+          }
+          accountTemporaryPassword = temporaryPassword
         }
-
-        if (existingUser) {
-          await client.query(
-            `UPDATE users
-             SET password_hash = $2, must_change_password = TRUE
-             WHERE id = $1`,
-            [existingUser.id, temporaryPasswordHash],
-          )
-        } else {
-          await client.query(
-            `INSERT INTO users
-              (email, role, password_hash, must_change_password)
-             VALUES ($1, $2, $3, TRUE)`,
-            [group.email, group.role, temporaryPasswordHash],
-          )
-        }
+        await client.query(
+          `INSERT INTO organization_workspace_members
+            (id, organization_id, user_id, role, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $5)
+           ON CONFLICT (organization_id, user_id) DO NOTHING`,
+          [
+            randomUUID(),
+            id,
+            accountId,
+            group.role === 'admin' ? 'organization_admin' : 'field_officer',
+            request.user.id,
+          ],
+        )
         loginCredentials.push({
           ...group,
-          status: existingUser ? 'password_set' : 'created',
-          temporaryPassword,
+          status: credentialStatus,
+          temporaryPassword: accountTemporaryPassword,
         })
       }
       await client.query(
@@ -505,7 +520,7 @@ router.post(
           planName: assignedPlan.planName,
           planVersion: assignedPlan.planVersion,
           slug,
-          status: 'pending_setup',
+          status: 'active',
           accountEmails: loginCredentials.map(({ email }) => email),
         },
       })
@@ -529,7 +544,7 @@ router.post(
         slug,
         displayName: input.displayName,
         country: input.country,
-        status: 'pending_setup',
+        status: 'active',
         planName: assignedPlan.planName,
         planVersion: assignedPlan.planVersion,
         primaryColor: input.primaryColor,

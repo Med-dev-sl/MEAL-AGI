@@ -319,13 +319,16 @@ scoped to the signed-in contact's organization.
 When a superadmin creates an organization, MEAL AGI immediately provisions
 login accounts for its owner and operational contact. Temporary credentials are
 shown once in a copyable superadmin modal; users must change the temporary
-password before accessing the workspace. NGO access does not require invitation
-acceptance. Superadmins can archive an organization from its profile; archival
-closes workspace access while retaining organization data, audit history, and
-contact login accounts. Archived organizations can be reopened, restoring their
-status from immediately before archival. Superadmins can reset an organization's
-contact login password from its profile; the one-time temporary password is
-shown for copying, and the account holder must change it before workspace access.
+password before accessing the workspace. The organization is active immediately,
+and its contacts are added as active workspace members so they can be assigned
+to projects. Existing pending-setup organizations are activated by migration.
+NGO access does not require invitation acceptance. Superadmins can archive an
+organization from its profile; archival closes workspace access while retaining
+organization data, audit history, and contact login accounts. Archived
+organizations can be reopened, restoring their status from immediately before
+archival. Superadmins can reset an organization's contact login password from
+its profile; the one-time temporary password is shown for copying, and the
+account holder must change it before workspace access.
 
 Project management, form/submission processing, indicator reporting, and
 feedback workflows are available in the NGO workspace and are stored as

@@ -4,12 +4,8 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { requireCsrf } from '../auth/csrf.js'
 import { requireSuperadmin } from '../auth/session.js'
+import { hashPassword, organizationInitialPassword } from '../auth/password.js'
 import { pool } from '../db/pool.js'
-import {
-  inviteOrganizationContact,
-  invitationSummary,
-  OrganizationInvitationError,
-} from '../organizations/invitations.js'
 
 const router = Router()
 const logoLimit = 2 * 1024 * 1024
@@ -31,12 +27,12 @@ const sortColumns = {
   status: 'o.status',
   country: 'o.country',
 }
-const invitationRateLimit = rateLimit({
+const organizationCreateRateLimit = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 10,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Organization invitation limit reached. Try again later.' },
+  message: { error: 'Organization creation limit reached. Try again later.' },
 })
 
 class OrganizationInputError extends Error {}
@@ -302,7 +298,7 @@ router.post(
   '/',
   requireSuperadmin,
   requireCsrf,
-  invitationRateLimit,
+  organizationCreateRateLimit,
   async (request, response, next) => {
     let input
     try {
@@ -317,6 +313,7 @@ router.post(
     const slug = organizationSlug(input.displayName, id)
     const client = await pool.connect()
     let assignedPlan
+    let loginCredentials
 
     try {
       await client.query('BEGIN')
@@ -356,6 +353,113 @@ router.post(
           input.operationalContact.email,
         ],
       )
+      const requestedAccounts = [
+        {
+          name: input.owner.name,
+          email: input.owner.email.trim().toLowerCase(),
+          contactType: 'owner',
+          role: 'admin',
+        },
+        {
+          name: input.operationalContact.name,
+          email: input.operationalContact.email.trim().toLowerCase(),
+          contactType: 'operational',
+          role: 'member',
+        },
+      ]
+      const accountGroups = new Map()
+      for (const account of requestedAccounts) {
+        const group = accountGroups.get(account.email) ?? {
+          email: account.email,
+          role: account.role,
+          contacts: [],
+        }
+        if (account.role === 'admin') group.role = 'admin'
+        group.contacts.push({
+          name: account.name,
+          contactType: account.contactType,
+        })
+        accountGroups.set(account.email, group)
+      }
+
+      const accountEmails = [...accountGroups.keys()].sort()
+      for (const email of accountEmails) {
+        await client.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          [email],
+        )
+      }
+      const { rows: existingUsers } = await client.query(
+        `SELECT id, email, role, password_hash AS "passwordHash"
+         FROM users WHERE LOWER(email) = ANY($1::TEXT[])
+         ORDER BY id FOR UPDATE`,
+        [accountEmails],
+      )
+      const { rows: existingPlatformUsers } = await client.query(
+        `SELECT LOWER(work_email) AS email
+         FROM platform_users WHERE LOWER(work_email) = ANY($1::TEXT[])`,
+        [accountEmails],
+      )
+      const usersByEmail = new Map()
+      for (const user of existingUsers) {
+        const matches = usersByEmail.get(user.email.toLowerCase()) ?? []
+        matches.push(user)
+        usersByEmail.set(user.email.toLowerCase(), matches)
+      }
+      const platformEmails = new Set(
+        existingPlatformUsers.map((user) => user.email),
+      )
+      const conflictingEmail = accountEmails.find((email) => {
+        const matches = usersByEmail.get(email) ?? []
+        return (
+          platformEmails.has(email) ||
+          matches.length > 1 ||
+          matches.some((user) => user.role === 'superadmin')
+        )
+      })
+      if (conflictingEmail) {
+        await client.query('ROLLBACK')
+        response.status(409).json({
+          error: `The contact email ${conflictingEmail} is already assigned to an incompatible account. Update the organization contact details and try again.`,
+        })
+        return
+      }
+
+      const temporaryPassword = organizationInitialPassword(slug)
+      const temporaryPasswordHash = await hashPassword(temporaryPassword)
+      loginCredentials = []
+      for (const group of accountGroups.values()) {
+        const existingUser = usersByEmail.get(group.email)?.[0]
+        if (existingUser && existingUser.passwordHash) {
+          loginCredentials.push({
+            ...group,
+            status: 'existing',
+            temporaryPassword: null,
+          })
+          continue
+        }
+
+        if (existingUser) {
+          await client.query(
+            `UPDATE users
+             SET password_hash = $2, must_change_password = TRUE
+             WHERE id = $1`,
+            [existingUser.id, temporaryPasswordHash],
+          )
+        } else {
+          await client.query(
+            `INSERT INTO users
+              (email, role, password_hash, must_change_password)
+             VALUES ($1, $2, $3, TRUE)`,
+            [group.email, group.role, temporaryPasswordHash],
+          )
+        }
+        loginCredentials.push({
+          ...group,
+          status: existingUser ? 'password_set' : 'created',
+          temporaryPassword,
+        })
+      }
       await client.query(
         `INSERT INTO organization_plan_assignments
           (organization_id, plan_name, plan_version_id, status, effective_from,
@@ -398,6 +502,7 @@ router.post(
           planVersion: assignedPlan.planVersion,
           slug,
           status: 'pending_setup',
+          accountEmails: loginCredentials.map(({ email }) => email),
         },
       })
       await client.query('COMMIT')
@@ -413,15 +518,7 @@ router.post(
       client.release()
     }
 
-    const invitations = await Promise.all(
-      ['owner', 'operational'].map((contactType) =>
-        inviteOrganizationContact({
-          organizationId: id,
-          contactType,
-          request,
-        }),
-      ),
-    )
+    response.setHeader('Cache-Control', 'no-store')
     response.status(201).json({
       organization: {
         id,
@@ -435,48 +532,8 @@ router.post(
         accentColor: input.accentColor,
         hasLogo: false,
       },
-      invitations,
-      invitationMessage: invitationSummary(invitations, { workspaceCreated: true }),
+      loginCredentials,
     })
-  },
-)
-
-router.post(
-  '/:id/invitations',
-  requireSuperadmin,
-  requireCsrf,
-  invitationRateLimit,
-  async (request, response, next) => {
-    const { id } = request.params
-    if (!uuidPattern.test(id)) {
-      response.status(404).json({ error: 'Organization was not found.' })
-      return
-    }
-
-    const contactType = request.body?.contactType
-    if (!['owner', 'operational'].includes(contactType)) {
-      response.status(400).json({ error: 'Choose an organization contact to invite.' })
-      return
-    }
-
-    try {
-      const invitation = await inviteOrganizationContact({
-        organizationId: id,
-        contactType,
-        request,
-      })
-      response.setHeader('Cache-Control', 'no-store')
-      response.json({
-        invitation,
-        message: invitationSummary([invitation]),
-      })
-    } catch (error) {
-      if (error instanceof OrganizationInvitationError) {
-        response.status(error.status).json({ error: error.message })
-        return
-      }
-      next(error)
-    }
   },
 )
 
@@ -603,7 +660,7 @@ router.get('/:id', requireSuperadmin, async (request, response) => {
     return
   }
 
-  const [organizationResult, contactsResult, activityResult, invitationsResult] = await Promise.all([
+  const [organizationResult, contactsResult, activityResult] = await Promise.all([
     pool.query(
       `SELECT o.id, o.slug, o.display_name AS "displayName",
           o.legal_name AS "legalName", o.country, o.status,
@@ -647,18 +704,6 @@ router.get('/:id', requireSuperadmin, async (request, response) => {
        ORDER BY occurred_at DESC LIMIT 20`,
       [id],
     ),
-    pool.query(
-      `SELECT DISTINCT ON (contact_type)
-          id, contact_type AS "contactType", email,
-          CASE WHEN status = 'sent' AND expires_at <= NOW()
-            THEN 'expired' ELSE status END AS status,
-          expires_at AS "expiresAt", sent_at AS "sentAt",
-          accepted_at AS "acceptedAt", resend_count AS "resendCount"
-       FROM organization_invitations
-       WHERE organization_id = $1
-       ORDER BY contact_type, created_at DESC, id DESC`,
-      [id],
-    ),
   ])
 
   if (organizationResult.rows.length === 0) {
@@ -670,7 +715,6 @@ router.get('/:id', requireSuperadmin, async (request, response) => {
     organization: {
       ...organizationResult.rows[0],
       contacts: contactsResult.rows,
-      invitations: invitationsResult.rows,
     },
     activity: activityResult.rows,
   })
@@ -768,6 +812,74 @@ router.patch(
     }
 
     response.status(200).json({ organizationId: id })
+  },
+)
+
+router.delete(
+  '/:id',
+  requireSuperadmin,
+  requireCsrf,
+  async (request, response, next) => {
+    const { id } = request.params
+    if (!uuidPattern.test(id)) {
+      response.status(404).json({ error: 'Organization was not found.' })
+      return
+    }
+
+    const confirmation =
+      typeof request.body?.confirmation === 'string'
+        ? request.body.confirmation.trim()
+        : ''
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const { rows } = await client.query(
+        `SELECT id, display_name AS "displayName", status
+         FROM organizations WHERE id = $1 FOR UPDATE`,
+        [id],
+      )
+      const organization = rows[0]
+      if (!organization) {
+        await client.query('ROLLBACK')
+        response.status(404).json({ error: 'Organization was not found.' })
+        return
+      }
+      if (confirmation !== organization.displayName) {
+        await client.query('ROLLBACK')
+        response.status(400).json({
+          error: 'Enter the organization name exactly to confirm archival.',
+        })
+        return
+      }
+      if (organization.status === 'closed') {
+        await client.query('ROLLBACK')
+        response.status(409).json({ error: 'This organization is already archived.' })
+        return
+      }
+
+      await client.query(
+        `UPDATE organizations
+         SET status = 'closed', updated_at = NOW()
+         WHERE id = $1`,
+        [id],
+      )
+      await writeAuditEvent(client, request, {
+        action: 'organization.archived',
+        organizationId: id,
+        before: { displayName: organization.displayName, status: organization.status },
+        after: { displayName: organization.displayName, status: 'closed' },
+      })
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK')
+      next(error)
+      return
+    } finally {
+      client.release()
+    }
+
+    response.setHeader('Cache-Control', 'no-store')
+    response.json({ organizationId: id, status: 'closed' })
   },
 )
 

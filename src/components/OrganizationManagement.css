@@ -72,6 +72,31 @@
   color: #43266b;
 }
 
+.org-danger-button {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border: 1px solid #e4b7b0;
+  border-radius: 9px;
+  background: #fff7f5;
+  color: #963f33;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.org-danger-button:hover:not(:disabled) {
+  border-color: #cf8a7f;
+  background: #ffefec;
+}
+
+.org-danger-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 .org-primary-button:disabled,
 .org-secondary-button:disabled {
   opacity: 0.65;
@@ -987,40 +1012,180 @@
   text-decoration: underline;
 }
 
-.org-contact-account-status,
-.org-invitation-status {
+.org-contact-account-status {
   color: #6f6878 !important;
   font-size: 8px !important;
   line-height: 1.5;
 }
 
-.org-invitation-sent,
-.org-invitation-accepted {
-  color: #34745d !important;
+.org-credentials-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 24px;
+  background: rgba(31, 24, 40, 0.58);
+  backdrop-filter: blur(4px);
 }
 
-.org-invitation-delivery_failed,
-.org-invitation-expired {
-  color: #a04431 !important;
+.org-credentials-modal {
+  width: min(100%, 620px);
+  max-height: min(90vh, 780px);
+  overflow-y: auto;
+  padding: 24px;
+  border: 1px solid #e8e2ee;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(28, 20, 39, 0.26);
 }
 
-.org-contact-invite-button {
-  width: fit-content;
-  margin-top: 3px;
-  padding: 6px 9px;
-  border: 1px solid #dcd3e8;
-  border-radius: 6px;
-  background: #f8f5fb;
-  color: #43266b;
-  font: inherit;
-  font-size: 8px;
-  font-weight: 650;
+.org-credentials-modal > header,
+.org-credential-heading,
+.org-credentials-modal > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.org-credentials-modal h2 {
+  margin: 3px 0 0;
+  color: #30263b;
+  font-size: 20px;
+}
+
+.org-credentials-close {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border: 1px solid #e8e2ee;
+  border-radius: 9px;
+  background: #fff;
+  color: #514960;
+  font-size: 24px;
   cursor: pointer;
 }
 
-.org-contact-invite-button:disabled {
-  cursor: wait;
-  opacity: 0.6;
+.org-credentials-warning,
+.org-credential-existing {
+  color: #775a28;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.org-credentials-warning {
+  margin: 16px 0;
+  padding: 11px 13px;
+  border: 1px solid #eeddb7;
+  border-radius: 9px;
+  background: #fff9eb;
+}
+
+.org-credentials-list {
+  display: grid;
+  gap: 12px;
+}
+
+.org-credential-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #eae5ef;
+  border-radius: 11px;
+  background: #fcfbfd;
+}
+
+.org-credential-heading strong {
+  color: #42384f;
+  font-size: 10px;
+}
+
+.org-credential-heading > span {
+  color: #7a7185;
+  font-size: 8px;
+}
+
+.org-credential-card label {
+  display: grid;
+  gap: 5px;
+  color: #777184;
+  font-size: 8px;
+  font-weight: 650;
+}
+
+.org-credential-value {
+  overflow-wrap: anywhere;
+  padding: 9px 10px;
+  border: 1px solid #e9e4ed;
+  border-radius: 7px;
+  background: #fff;
+  color: #332a40;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  user-select: all;
+}
+
+.org-credential-card .org-secondary-button {
+  justify-self: start;
+  min-height: 34px;
+}
+
+.org-credential-existing {
+  margin: 0;
+  color: #6f6878;
+}
+
+.org-archive-warning {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid #edc9bd;
+  border-radius: 9px;
+  background: #fff7f4;
+  color: #7d4438;
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.org-archive-confirm-field {
+  display: grid;
+  gap: 7px;
+  color: #5f566a;
+  font-size: 9px;
+}
+
+.org-archive-confirm-field input {
+  width: 100%;
+  min-height: 39px;
+  padding: 0 10px;
+  border: 1px solid #ded7e6;
+  border-radius: 8px;
+  color: #352b42;
+  font: inherit;
+}
+
+.org-archive-confirm-field input:focus {
+  border-color: #aa96c2;
+  outline: 2px solid rgba(127, 93, 162, 0.12);
+}
+
+.org-archive-modal form > footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 18px;
+}
+
+.org-copy-status {
+  margin: 12px 0 0;
+  color: #34745d;
+  font-size: 9px;
+}
+
+.org-credentials-modal > footer {
+  justify-content: flex-end;
+  margin-top: 18px;
 }
 
 .org-activity-card {
@@ -1166,6 +1331,13 @@
 }
 
 @media (max-width: 420px) {
+  .org-credentials-backdrop {
+    padding: 12px;
+  }
+
+  .org-credentials-modal {
+    padding: 17px;
+  }
   .org-profile-actions,
   .org-form-heading {
     align-items: flex-start;

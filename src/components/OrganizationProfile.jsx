@@ -11,25 +11,22 @@ const statusLabels = {
 const actionLabels = {
   'organization.created': 'Organization workspace created',
   'organization.updated': 'Organization details updated',
+  'organization.archived': 'Organization archived',
   'organization.logo_updated': 'Organization logo updated',
   'organization.logo_removed': 'Organization logo removed',
 }
 
 function OrganizationProfile({
   activity,
-  invitingContact,
-  invitations = [],
+  archiving,
   onBack,
+  onArchive,
   onEdit,
-  onSendInvitation,
   organization,
 }) {
   const owner = organization.contacts.find((contact) => contact.type === 'owner')
   const operationalContact = organization.contacts.find(
     (contact) => contact.type === 'operational',
-  )
-  const invitationsByType = Object.fromEntries(
-    invitations.map((invitation) => [invitation.contactType, invitation]),
   )
   const logoUrl = organization.hasLogo
     ? `/api/v1/platform/organizations/${organization.id}/logo?v=${encodeURIComponent(organization.logoUpdatedAt ?? '')}`
@@ -42,10 +39,22 @@ function OrganizationProfile({
           <AdminIcon name="chevron" size={16} />
           All organizations
         </button>
-        <button className="org-primary-button" onClick={onEdit} type="button">
-          <AdminIcon name="edit" size={15} />
-          Edit organization
-        </button>
+        {organization.status !== 'closed' && (
+          <button className="org-primary-button" onClick={onEdit} type="button">
+            <AdminIcon name="edit" size={15} />
+            Edit organization
+          </button>
+        )}
+        {organization.status !== 'closed' && (
+          <button
+            className="org-danger-button"
+            disabled={archiving}
+            onClick={onArchive}
+            type="button"
+          >
+            {archiving ? 'Archiving…' : 'Archive organization'}
+          </button>
+        )}
       </div>
 
       <section
@@ -158,17 +167,11 @@ function OrganizationProfile({
           <div className="org-profile-contact-list">
             <Contact
               contact={owner}
-              invitation={invitationsByType.owner}
-              inviting={invitingContact === 'owner'}
               label="Workspace owner"
-              onSendInvitation={() => onSendInvitation('owner')}
             />
             <Contact
               contact={operationalContact}
-              invitation={invitationsByType.operational}
-              inviting={invitingContact === 'operational'}
               label="Operational contact"
-              onSendInvitation={() => onSendInvitation('operational')}
               sharedWithOwner={
                 owner?.email?.toLowerCase() === operationalContact?.email?.toLowerCase()
               }
@@ -214,33 +217,7 @@ function OrganizationProfile({
   )
 }
 
-function Contact({
-  contact,
-  invitation,
-  inviting,
-  label,
-  onSendInvitation,
-  sharedWithOwner = false,
-}) {
-  const currentInvitation =
-    invitation?.email?.toLowerCase() === contact?.email?.toLowerCase()
-      ? invitation
-      : null
-  const invitationLabels = {
-    pending: 'Invitation pending',
-    sent: 'Invitation sent',
-    delivery_failed: 'Delivery failed',
-    accepted: 'Invitation accepted',
-    expired: 'Invitation expired',
-    cancelled: 'Invitation cancelled',
-  }
-  const canInvite =
-    contact?.email &&
-    !contact.hasWorkspaceAccount &&
-    !contact.hasPlatformAccount &&
-    !sharedWithOwner &&
-    currentInvitation?.status !== 'accepted'
-
+function Contact({ contact, label, sharedWithOwner = false }) {
   return (
     <div className="org-profile-contact">
       <span>{label}</span>
@@ -260,32 +237,8 @@ function Contact({
       )}
       {sharedWithOwner && !contact?.hasWorkspaceAccount && (
         <span className="org-contact-account-status">
-          Uses the owner email; one invitation is sufficient
+          Uses the owner email; both contacts share one login
         </span>
-      )}
-      {currentInvitation && !contact?.hasWorkspaceAccount && (
-        <span className={`org-invitation-status org-invitation-${currentInvitation.status}`}>
-          {invitationLabels[currentInvitation.status] ?? currentInvitation.status}
-          {currentInvitation.expiresAt &&
-            currentInvitation.status === 'sent' &&
-            ` · expires ${new Date(currentInvitation.expiresAt).toLocaleDateString()}`}
-        </span>
-      )}
-      {canInvite && (
-        <button
-          className="org-contact-invite-button"
-          disabled={inviting}
-          onClick={onSendInvitation}
-          type="button"
-        >
-          {inviting
-            ? 'Sending…'
-            : currentInvitation?.status === 'sent'
-              ? 'Resend invitation'
-              : currentInvitation?.status === 'delivery_failed'
-                ? 'Retry invitation'
-                : 'Send invitation'}
-        </button>
       )}
     </div>
   )

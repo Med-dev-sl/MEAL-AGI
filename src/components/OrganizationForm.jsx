@@ -212,7 +212,10 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
         }
       }
 
-      onSaved(organizationId, uploadError, result.invitationMessage)
+      onSaved(organizationId, {
+        logoError: uploadError,
+        loginCredentials: organization ? null : result.loginCredentials,
+      })
     } catch (submitError) {
       setError(submitError.message || 'Could not save this organization.')
     } finally {
@@ -244,9 +247,9 @@ function OrganizationForm({ organization, onCancel, onSaved }) {
 
       {!organization && (
         <p className="org-form-notice">
-          The workspace will be created as <strong>Pending setup</strong>.
-          Invitation delivery is not configured yet, so the owner invitation
-          will need to be sent through the approved onboarding process.
+          The workspace and contact accounts are created together. Each new
+          account receives a temporary password that must be changed at first
+          sign-in; credentials are shown to you once after saving.
         </p>
       )}
 

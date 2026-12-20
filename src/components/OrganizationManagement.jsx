@@ -35,7 +35,11 @@ function OrganizationManagement() {
   const [loadingList, setLoadingList] = useState(true)
   const [loadingProfile, setLoadingProfile] = useState(false)
   const [savingError, setSavingError] = useState('')
-  const [invitingContact, setInvitingContact] = useState('')
+  const [createdCredentials, setCreatedCredentials] = useState(null)
+  const [copyStatus, setCopyStatus] = useState('')
+  const [archiveTarget, setArchiveTarget] = useState(null)
+  const [archiveConfirmation, setArchiveConfirmation] = useState('')
+  const [archiving, setArchiving] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [reloadList, setReloadList] = useState(0)
@@ -133,7 +137,7 @@ function OrganizationManagement() {
     setView('profile')
   }
 
-  function handleSaved(id, logoError = '', invitationMessage = '') {
+  function handleSaved(id, { logoError = '', loginCredentials = null } = {}) {
     setSelectedId(id)
     setSelected(null)
     setLoadingList(true)
@@ -141,8 +145,10 @@ function OrganizationManagement() {
     setLoadError('')
     setView('profile')
     setSavingError('')
-    const savedMessage = invitationMessage || 'Organization details saved.'
+    const savedMessage = 'Organization details saved.'
     setNotice(logoError ? `${savedMessage} Logo update failed: ${logoError}` : savedMessage)
+    setCreatedCredentials(loginCredentials?.length ? loginCredentials : null)
+    setCopyStatus('')
     setReloadList((count) => count + 1)
     setReloadProfile((count) => count + 1)
   }
@@ -155,10 +161,23 @@ function OrganizationManagement() {
     setSavingError('')
   }
 
-  async function sendInvitation(contactType) {
-    setInvitingContact(contactType)
+  function requestArchive() {
     setSavingError('')
-    setNotice('')
+    setArchiveConfirmation('')
+    setArchiveTarget({
+      id: selected.id,
+      displayName: selected.displayName,
+    })
+  }
+
+  async function archiveOrganization(event) {
+    event.preventDefault()
+    if (!archiveTarget || archiveConfirmation.trim() !== archiveTarget.displayName) {
+      return
+    }
+
+    setArchiving(true)
+    setSavingError('')
     try {
       const csrfResponse = await fetch('/api/auth/csrf', {
         credentials: 'same-origin',
@@ -166,35 +185,47 @@ function OrganizationManagement() {
       })
       const csrfResult = await csrfResponse.json()
       if (!csrfResponse.ok) {
-        throw new Error(csrfResult.error ?? 'Could not start a secure invitation.')
+        throw new Error(csrfResult.error ?? 'Could not start a secure archive action.')
       }
 
       const response = await fetch(
-        `/api/v1/platform/organizations/${selectedId}/invitations`,
+        `/api/v1/platform/organizations/${archiveTarget.id}`,
         {
-          method: 'POST',
+          method: 'DELETE',
           credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
             'X-CSRF-Token': csrfResult.csrfToken,
           },
-          body: JSON.stringify({ contactType }),
+          body: JSON.stringify({ confirmation: archiveConfirmation }),
         },
       )
       const result = await response.json()
       if (!response.ok) {
-        throw new Error(result.error ?? 'Could not send the organization invitation.')
+        throw new Error(result.error ?? 'Could not archive this organization.')
       }
-      const deliveryError = result.invitation?.message
-      setNotice(
-        [result.message, deliveryError].filter(Boolean).join(' '),
+
+      setSelected((current) =>
+        current ? { ...current, status: 'closed' } : current,
       )
-      setReloadProfile((count) => count + 1)
+      setArchiveTarget(null)
+      setArchiveConfirmation('')
+      setNotice('Organization archived. Its records and contact accounts were retained.')
       setReloadList((count) => count + 1)
+      setReloadProfile((count) => count + 1)
     } catch (error) {
-      setSavingError(error.message || 'Could not send the organization invitation.')
+      setSavingError(error.message || 'Could not archive this organization.')
     } finally {
-      setInvitingContact('')
+      setArchiving(false)
+    }
+  }
+
+  async function copyCredentials(credentials) {
+    try {
+      await navigator.clipboard.writeText(credentials)
+      setCopyStatus('Credentials copied to clipboard.')
+    } catch {
+      setCopyStatus('Copy failed. Select and copy the credentials manually.')
     }
   }
 
@@ -272,12 +303,11 @@ function OrganizationManagement() {
         ) : selected ? (
           <OrganizationProfile
             activity={activity}
-            invitingContact={invitingContact}
+            archiving={archiving}
             onBack={returnToList}
+            onArchive={requestArchive}
             onEdit={() => setView('edit')}
-            onSendInvitation={sendInvitation}
             organization={selected}
-            invitations={selected.invitations}
           />
         ) : loadError ? (
           <div className="org-error-panel">
@@ -287,6 +317,162 @@ function OrganizationManagement() {
             </button>
           </div>
         ) : null
+      )}
+
+      {createdCredentials && (
+        <div className="org-credentials-backdrop">
+          <section
+            aria-labelledby="org-credentials-title"
+            aria-modal="true"
+            className="org-credentials-modal"
+            role="dialog"
+          >
+            <header>
+              <div>
+                <p className="admin-eyebrow">Organization created</p>
+                <h2 id="org-credentials-title">Copy the new login credentials</h2>
+              </div>
+              <button
+                aria-label="Close credentials"
+                className="org-credentials-close"
+                onClick={() => setCreatedCredentials(null)}
+                type="button"
+              >
+                ×
+              </button>
+            </header>
+            <p className="org-credentials-warning">
+              Temporary passwords are shown only now. Share them securely.
+              Account holders must change their password at first sign-in.
+            </p>
+            <div className="org-credentials-list">
+              {createdCredentials.map((credential) => (
+                <article
+                  className="org-credential-card"
+                  key={credential.email}
+                >
+                  <div className="org-credential-heading">
+                    <strong>
+                      {credential.contacts.map((contact) => (
+                        contact.contactType === 'owner'
+                          ? 'Workspace owner / admin'
+                          : 'Operational contact / member'
+                      )).join(' · ')}
+                    </strong>
+                    <span>{credential.status === 'existing' ? 'Existing account' : 'New account'}</span>
+                  </div>
+                  <label>
+                    Login email
+                    <span className="org-credential-value">{credential.email}</span>
+                  </label>
+                  {credential.temporaryPassword ? (
+                    <label>
+                      Temporary password
+                      <span className="org-credential-value">{credential.temporaryPassword}</span>
+                    </label>
+                  ) : (
+                    <p className="org-credential-existing">
+                      This login already existed. Its current password was not changed.
+                    </p>
+                  )}
+                  <button
+                    className="org-secondary-button"
+                    onClick={() => copyCredentials(
+                      [
+                        ...credential.contacts.map((contact) =>
+                          contact.contactType === 'owner'
+                            ? 'Workspace owner / admin'
+                            : 'Operational contact / member',
+                        ),
+                        `Email: ${credential.email}`,
+                        ...(credential.temporaryPassword
+                          ? [`Temporary password: ${credential.temporaryPassword}`]
+                          : ['Existing password unchanged']),
+                      ].join('\n'),
+                    )}
+                    type="button"
+                  >
+                    Copy credentials
+                  </button>
+                </article>
+              ))}
+            </div>
+            {copyStatus && <p aria-live="polite" className="org-copy-status" role="status">{copyStatus}</p>}
+            <footer>
+              <button
+                className="org-primary-button"
+                onClick={() => setCreatedCredentials(null)}
+                type="button"
+              >
+                Done
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {archiveTarget && (
+        <div className="org-credentials-backdrop">
+          <section
+            aria-labelledby="org-archive-title"
+            aria-modal="true"
+            className="org-credentials-modal org-archive-modal"
+            role="dialog"
+          >
+            <header>
+              <div>
+                <p className="admin-eyebrow">Confirm archive</p>
+                <h2 id="org-archive-title">Archive this organization?</h2>
+              </div>
+              <button
+                aria-label="Close archive confirmation"
+                className="org-credentials-close"
+                disabled={archiving}
+                onClick={() => setArchiveTarget(null)}
+                type="button"
+              >
+                ×
+              </button>
+            </header>
+            <p className="org-archive-warning">
+              <strong>{archiveTarget.displayName}</strong> will be closed and
+              removed from active use. Organization records and contact login
+              accounts will be retained. This cannot be undone here.
+            </p>
+            <form onSubmit={archiveOrganization}>
+              <label className="org-archive-confirm-field">
+                Type <strong>{archiveTarget.displayName}</strong> to confirm
+                <input
+                  autoComplete="off"
+                  disabled={archiving}
+                  onChange={(event) => setArchiveConfirmation(event.target.value)}
+                  value={archiveConfirmation}
+                />
+              </label>
+              {savingError && <p className="org-error" role="alert">{savingError}</p>}
+              <footer>
+                <button
+                  className="org-secondary-button"
+                  disabled={archiving}
+                  onClick={() => setArchiveTarget(null)}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="org-danger-button"
+                  disabled={
+                    archiving ||
+                    archiveConfirmation.trim() !== archiveTarget.displayName
+                  }
+                  type="submit"
+                >
+                  {archiving ? 'Archiving…' : 'Archive organization'}
+                </button>
+              </footer>
+            </form>
+          </section>
+        </div>
       )}
 
       {view === 'list' && (

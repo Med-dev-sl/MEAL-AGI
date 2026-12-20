@@ -8,7 +8,6 @@ import AdminDashboard from './components/AdminDashboard.jsx'
 import AuthPage from './components/AuthPage.jsx'
 import ChangePasswordPage from './components/ChangePasswordPage.jsx'
 import PlatformInvitationNotice from './components/PlatformInvitationNotice.jsx'
-import OrganizationInvitationAccept from './components/OrganizationInvitationAccept.jsx'
 import PlatformStaffConsole from './components/PlatformStaffConsole.jsx'
 import PlatformConfiguration from './components/PlatformConfiguration.jsx'
 import OrganizationAiAssistant from './components/OrganizationAiAssistant.jsx'
@@ -33,8 +32,6 @@ function App() {
       document.title = 'NGO workspace — MEAL AGI'
     } else if (path === '/platform/invitations/accept') {
       document.title = 'Platform invitation — MEAL AGI'
-    } else if (path === '/organization/invitations/accept') {
-      document.title = 'Workspace invitation — MEAL AGI'
     } else if (path === '/platform/login') {
       document.title = 'Platform staff sign-in — MEAL AGI'
     } else if (path === '/platform/console') {
@@ -56,7 +53,6 @@ function App() {
   if (path === '/change-password') return <ChangePasswordPage />
   if (path === '/workspace') return <OrganizationWorkspace />
   if (path === '/platform/invitations/accept') return <PlatformInvitationNotice />
-  if (path === '/organization/invitations/accept') return <OrganizationInvitationAccept />
   if (path === '/platform/login') return <AuthPage mode="login" />
   if (path === '/platform/console') return <PlatformStaffConsole />
   if (path === '/platform/support') {

@@ -316,10 +316,13 @@ country, owner and operational contacts, and primary/accent colors configured
 by the superadmin. Logo bytes are served through an authenticated endpoint
 scoped to the signed-in contact's organization.
 
-Organization contacts receive email invitations from the superadmin
-organization profile when Resend is configured. Accepting an invitation
-provisions the corresponding NGO account after a one-time email-code check.
-Public account creation remains disabled.
+When a superadmin creates an organization, MEAL AGI immediately provisions
+login accounts for its owner and operational contact. Temporary credentials are
+shown once in a copyable superadmin modal; users must change the temporary
+password before accessing the workspace. NGO access does not require invitation
+acceptance. Superadmins can archive an organization from its profile; archival
+closes workspace access while retaining organization data, audit history, and
+contact login accounts.
 
 Project management, form/submission processing, indicator reporting, and
 feedback workflows are available in the NGO workspace and are stored as

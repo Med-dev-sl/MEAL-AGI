@@ -883,6 +883,96 @@ router.delete(
   },
 )
 
+router.post(
+  '/:id/reopen',
+  requireSuperadmin,
+  requireCsrf,
+  async (request, response, next) => {
+    const { id } = request.params
+    if (!uuidPattern.test(id)) {
+      response.status(404).json({ error: 'Organization was not found.' })
+      return
+    }
+
+    const confirmation =
+      typeof request.body?.confirmation === 'string'
+        ? request.body.confirmation.trim()
+        : ''
+    const client = await pool.connect()
+    let restoredStatus
+    try {
+      await client.query('BEGIN')
+      const { rows } = await client.query(
+        `SELECT id, display_name AS "displayName", status
+         FROM organizations WHERE id = $1 FOR UPDATE`,
+        [id],
+      )
+      const organization = rows[0]
+      if (!organization) {
+        await client.query('ROLLBACK')
+        response.status(404).json({ error: 'Organization was not found.' })
+        return
+      }
+      if (confirmation !== organization.displayName) {
+        await client.query('ROLLBACK')
+        response.status(400).json({
+          error: 'Enter the organization name exactly to confirm reopening.',
+        })
+        return
+      }
+      if (organization.status !== 'closed') {
+        await client.query('ROLLBACK')
+        response.status(409).json({ error: 'This organization is not archived.' })
+        return
+      }
+
+      const { rows: archiveEvents } = await client.query(
+        `SELECT before_metadata->>'status' AS "previousStatus"
+         FROM platform_audit_events
+         WHERE resource_type = 'organization' AND resource_id = $1
+           AND action = 'organization.archived'
+         ORDER BY occurred_at DESC LIMIT 1`,
+        [id],
+      )
+      restoredStatus = archiveEvents[0]?.previousStatus
+      if (
+        !restoredStatus ||
+        !organizationStatuses.has(restoredStatus) ||
+        restoredStatus === 'closed'
+      ) {
+        await client.query('ROLLBACK')
+        response.status(409).json({
+          error: 'The organization’s previous status could not be determined, so it cannot be reopened automatically.',
+        })
+        return
+      }
+
+      await client.query(
+        `UPDATE organizations
+         SET status = $2, updated_at = NOW()
+         WHERE id = $1`,
+        [id, restoredStatus],
+      )
+      await writeAuditEvent(client, request, {
+        action: 'organization.reopened',
+        organizationId: id,
+        before: { displayName: organization.displayName, status: 'closed' },
+        after: { displayName: organization.displayName, status: restoredStatus },
+      })
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK')
+      next(error)
+      return
+    } finally {
+      client.release()
+    }
+
+    response.setHeader('Cache-Control', 'no-store')
+    response.json({ organizationId: id, status: restoredStatus })
+  },
+)
+
 router.get('/:id/activity', requireSuperadmin, async (request, response) => {
   const { id } = request.params
   if (!uuidPattern.test(id)) {

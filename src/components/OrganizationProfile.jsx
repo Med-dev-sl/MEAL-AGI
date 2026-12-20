@@ -12,6 +12,7 @@ const actionLabels = {
   'organization.created': 'Organization workspace created',
   'organization.updated': 'Organization details updated',
   'organization.archived': 'Organization archived',
+  'organization.reopened': 'Organization reopened',
   'organization.logo_updated': 'Organization logo updated',
   'organization.logo_removed': 'Organization logo removed',
 }
@@ -19,9 +20,11 @@ const actionLabels = {
 function OrganizationProfile({
   activity,
   archiving,
+  reopening,
   onBack,
   onArchive,
   onEdit,
+  onReopen,
   organization,
 }) {
   const owner = organization.contacts.find((contact) => contact.type === 'owner')
@@ -53,6 +56,16 @@ function OrganizationProfile({
             type="button"
           >
             {archiving ? 'Archiving…' : 'Archive organization'}
+          </button>
+        )}
+        {organization.status === 'closed' && (
+          <button
+            className="org-primary-button"
+            disabled={reopening}
+            onClick={onReopen}
+            type="button"
+          >
+            {reopening ? 'Reopening…' : 'Reopen organization'}
           </button>
         )}
       </div>

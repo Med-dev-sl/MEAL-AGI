@@ -37,9 +37,9 @@ function OrganizationManagement() {
   const [savingError, setSavingError] = useState('')
   const [createdCredentials, setCreatedCredentials] = useState(null)
   const [copyStatus, setCopyStatus] = useState('')
-  const [archiveTarget, setArchiveTarget] = useState(null)
-  const [archiveConfirmation, setArchiveConfirmation] = useState('')
-  const [archiving, setArchiving] = useState(false)
+  const [organizationAction, setOrganizationAction] = useState(null)
+  const [actionConfirmation, setActionConfirmation] = useState('')
+  const [updatingOrganizationState, setUpdatingOrganizationState] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [reloadList, setReloadList] = useState(0)
@@ -163,20 +163,35 @@ function OrganizationManagement() {
 
   function requestArchive() {
     setSavingError('')
-    setArchiveConfirmation('')
-    setArchiveTarget({
+    setActionConfirmation('')
+    setOrganizationAction({
       id: selected.id,
       displayName: selected.displayName,
+      action: 'archive',
     })
   }
 
-  async function archiveOrganization(event) {
+  function requestReopen() {
+    setSavingError('')
+    setActionConfirmation('')
+    setOrganizationAction({
+      id: selected.id,
+      displayName: selected.displayName,
+      action: 'reopen',
+    })
+  }
+
+  async function updateOrganizationState(event) {
     event.preventDefault()
-    if (!archiveTarget || archiveConfirmation.trim() !== archiveTarget.displayName) {
+    if (
+      !organizationAction ||
+      actionConfirmation.trim() !== organizationAction.displayName
+    ) {
       return
     }
 
-    setArchiving(true)
+    const isReopening = organizationAction.action === 'reopen'
+    setUpdatingOrganizationState(true)
     setSavingError('')
     try {
       const csrfResponse = await fetch('/api/auth/csrf', {
@@ -185,38 +200,48 @@ function OrganizationManagement() {
       })
       const csrfResult = await csrfResponse.json()
       if (!csrfResponse.ok) {
-        throw new Error(csrfResult.error ?? 'Could not start a secure archive action.')
+        throw new Error(csrfResult.error ?? 'Could not start a secure organization update.')
       }
 
       const response = await fetch(
-        `/api/v1/platform/organizations/${archiveTarget.id}`,
+        `/api/v1/platform/organizations/${organizationAction.id}${isReopening ? '/reopen' : ''}`,
         {
-          method: 'DELETE',
+          method: isReopening ? 'POST' : 'DELETE',
           credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
             'X-CSRF-Token': csrfResult.csrfToken,
           },
-          body: JSON.stringify({ confirmation: archiveConfirmation }),
+          body: JSON.stringify({ confirmation: actionConfirmation }),
         },
       )
       const result = await response.json()
       if (!response.ok) {
-        throw new Error(result.error ?? 'Could not archive this organization.')
+        throw new Error(
+          result.error ??
+            `Could not ${isReopening ? 'reopen' : 'archive'} this organization.`,
+        )
       }
 
       setSelected((current) =>
-        current ? { ...current, status: 'closed' } : current,
+        current ? { ...current, status: result.status } : current,
       )
-      setArchiveTarget(null)
-      setArchiveConfirmation('')
-      setNotice('Organization archived. Its records and contact accounts were retained.')
+      setOrganizationAction(null)
+      setActionConfirmation('')
+      setNotice(
+        isReopening
+          ? `Organization reopened with its previous status: ${statusLabels[result.status] ?? result.status}.`
+          : 'Organization archived. Its records and contact accounts were retained.',
+      )
       setReloadList((count) => count + 1)
       setReloadProfile((count) => count + 1)
     } catch (error) {
-      setSavingError(error.message || 'Could not archive this organization.')
+      setSavingError(
+        error.message ||
+          `Could not ${isReopening ? 'reopen' : 'archive'} this organization.`,
+      )
     } finally {
-      setArchiving(false)
+      setUpdatingOrganizationState(false)
     }
   }
 
@@ -303,10 +328,12 @@ function OrganizationManagement() {
         ) : selected ? (
           <OrganizationProfile
             activity={activity}
-            archiving={archiving}
+            archiving={updatingOrganizationState}
+            reopening={updatingOrganizationState}
             onBack={returnToList}
             onArchive={requestArchive}
             onEdit={() => setView('edit')}
+            onReopen={requestReopen}
             organization={selected}
           />
         ) : loadError ? (
@@ -411,63 +438,82 @@ function OrganizationManagement() {
         </div>
       )}
 
-      {archiveTarget && (
+      {organizationAction && (
         <div className="org-credentials-backdrop">
           <section
-            aria-labelledby="org-archive-title"
+            aria-labelledby="org-state-change-title"
             aria-modal="true"
-            className="org-credentials-modal org-archive-modal"
+            className={`org-credentials-modal org-archive-modal org-${organizationAction.action}-modal`}
             role="dialog"
           >
             <header>
               <div>
-                <p className="admin-eyebrow">Confirm archive</p>
-                <h2 id="org-archive-title">Archive this organization?</h2>
+                <p className="admin-eyebrow">
+                  Confirm {organizationAction.action}
+                </p>
+                <h2 id="org-state-change-title">
+                  {organizationAction.action === 'reopen'
+                    ? 'Reopen this organization?'
+                    : 'Archive this organization?'}
+                </h2>
               </div>
               <button
-                aria-label="Close archive confirmation"
+                aria-label="Close confirmation"
                 className="org-credentials-close"
-                disabled={archiving}
-                onClick={() => setArchiveTarget(null)}
+                disabled={updatingOrganizationState}
+                onClick={() => setOrganizationAction(null)}
                 type="button"
               >
                 ×
               </button>
             </header>
-            <p className="org-archive-warning">
-              <strong>{archiveTarget.displayName}</strong> will be closed and
-              removed from active use. Organization records and contact login
-              accounts will be retained. This cannot be undone here.
+            <p className={`org-state-change-warning org-${organizationAction.action}-warning`}>
+              {organizationAction.action === 'reopen' ? (
+                <>
+                  <strong>{organizationAction.displayName}</strong> will be
+                  restored to its status from immediately before archival.
+                  Workspace access will follow that status.
+                </>
+              ) : (
+                <>
+                  <strong>{organizationAction.displayName}</strong> will be
+                  closed and removed from active use. Organization records and
+                  contact login accounts will be retained. You can reopen it
+                  later.
+                </>
+              )}
             </p>
-            <form onSubmit={archiveOrganization}>
+            <form onSubmit={updateOrganizationState}>
               <label className="org-archive-confirm-field">
-                Type <strong>{archiveTarget.displayName}</strong> to confirm
+                Type <strong>{organizationAction.displayName}</strong> to confirm
                 <input
                   autoComplete="off"
-                  disabled={archiving}
-                  onChange={(event) => setArchiveConfirmation(event.target.value)}
-                  value={archiveConfirmation}
+                  disabled={updatingOrganizationState}
+                  onChange={(event) => setActionConfirmation(event.target.value)}
+                  value={actionConfirmation}
                 />
               </label>
               {savingError && <p className="org-error" role="alert">{savingError}</p>}
               <footer>
                 <button
                   className="org-secondary-button"
-                  disabled={archiving}
-                  onClick={() => setArchiveTarget(null)}
+                  disabled={updatingOrganizationState}
+                  onClick={() => setOrganizationAction(null)}
                   type="button"
                 >
                   Cancel
                 </button>
                 <button
-                  className="org-danger-button"
+                  className={organizationAction.action === 'reopen' ? 'org-primary-button' : 'org-danger-button'}
                   disabled={
-                    archiving ||
-                    archiveConfirmation.trim() !== archiveTarget.displayName
+                    updatingOrganizationState ||
+                    actionConfirmation.trim() !== organizationAction.displayName
                   }
                   type="submit"
                 >
-                  {archiving ? 'Archiving…' : 'Archive organization'}
+                  {updatingOrganizationState
+                    ? `${organizationAction.action === 'reopen' ? 'Reopening' : 'Archiving'}…`
+                    : `${organizationAction.action === 'reopen' ? 'Reopen' : 'Archive'} organization`}
                 </button>
               </footer>
             </form>

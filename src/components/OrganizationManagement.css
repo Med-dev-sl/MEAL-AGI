@@ -1137,15 +1137,24 @@
   color: #6f6878;
 }
 
-.org-archive-warning {
+.org-state-change-warning {
   margin: 16px 0;
   padding: 12px 14px;
-  border: 1px solid #edc9bd;
   border-radius: 9px;
-  background: #fff7f4;
-  color: #7d4438;
   font-size: 10px;
   line-height: 1.65;
+}
+
+.org-archive-warning {
+  border: 1px solid #edc9bd;
+  background: #fff7f4;
+  color: #7d4438;
+}
+
+.org-reopen-warning {
+  border: 1px solid #d5e8db;
+  background: #f0f8f2;
+  color: #3e6e4d;
 }
 
 .org-archive-confirm-field {
@@ -1170,7 +1179,7 @@
   outline: 2px solid rgba(127, 93, 162, 0.12);
 }
 
-.org-archive-modal form > footer {
+.org-state-change-modal form > footer {
   display: flex;
   justify-content: flex-end;
   gap: 9px;

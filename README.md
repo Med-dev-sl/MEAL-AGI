@@ -444,6 +444,20 @@ labeled draft with source notes that the author can edit, insert, or discard.
 AI drafting cannot submit, approve, publish, or send a report, and manual
 reporting works when AI is disabled or unavailable.
 
+### Python analytics API (standalone)
+
+`analytics-api/` contains a standalone Python/FastAPI analytics service backed
+by Ollama. It analyzes project-scoped statistical and qualitative data,
+maintains per-project analysis memory (change detection, not model
+fine-tuning), returns KPI/chart/table dashboard specifications, and renders a
+standalone offline interactive HTML dashboard. AI-assisted themes and briefs
+are drafts requiring human review; restricted/confidential qualitative records
+and direct identifier patterns are filtered before analysis or AI calls.
+
+It is not wired into the Node/React app yet. See `analytics-api/README.md` for
+local setup, environment variables, endpoints, privacy controls, Docker, and
+future integration guidance. Keep its internal API key server-side only.
+
 ## Deployment: Vercel frontend + Render API
 
 The frontend is a static Vite build, and the API is a Node/Express service with

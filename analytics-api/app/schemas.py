@@ -35,6 +35,11 @@ class ProjectContext(APIModel):
     end_date: Optional[date] = None
 
 
+class IndicatorHistoryPoint(APIModel):
+    date: date
+    value: float
+
+
 class IndicatorRecord(APIModel):
     id: Optional[str] = Field(default=None, max_length=128)
     project_id: Optional[str] = Field(default=None, max_length=128)
@@ -44,8 +49,10 @@ class IndicatorRecord(APIModel):
     target: Optional[float] = None
     current_value: Optional[float] = None
     last_measured_on: Optional[date] = None
+    target_date: Optional[date] = None
     frequency: Optional[str] = Field(default=None, max_length=60)
     status: Optional[str] = Field(default=None, max_length=60)
+    history: List[IndicatorHistoryPoint] = Field(default_factory=list, max_length=500)
 
 
 class SeriesPoint(APIModel):
@@ -117,6 +124,10 @@ class AnalyzeOptions(APIModel):
     max_text_chars_per_record: Optional[int] = Field(default=None, ge=100, le=20000)
     include_excerpts: bool = True
     save_analysis: bool = True
+    include_predictions: bool = True
+    include_ml: bool = True
+    forecast_horizon: int = Field(default=3, ge=1, le=12)
+    forecast_confidence_level: float = Field(default=0.95, ge=0.5, le=0.99)
 
 
 class StatisticalRequest(APIModel):

@@ -262,6 +262,17 @@ def build_dashboard_spec(result: Dict[str, Any]) -> Dict[str, Any]:
     qual = result.get("qualitative") if isinstance(result.get("qualitative"), dict) else None
     learning = result.get("learning") if isinstance(result.get("learning"), dict) else {}
     ai_brief = result.get("ai_brief") if isinstance(result.get("ai_brief"), dict) else {}
+    predictive = (
+        result.get("predictive") if isinstance(result.get("predictive"), dict) else {}
+    )
+    predictive_summary = (
+        predictive.get("summary")
+        if isinstance(predictive.get("summary"), dict)
+        else {}
+    )
+    predictive_active = bool(
+        predictive.get("enabled") and predictive_summary.get("has_output")
+    )
 
     pages: List[Dict[str, Any]] = []
     page_widgets: Dict[str, List[Dict[str, Any]]] = {}
@@ -273,6 +284,9 @@ def build_dashboard_spec(result: Dict[str, Any]) -> Dict[str, Any]:
     if qual is not None:
         _add_page(pages, "qualitative", "Qualitative")
         page_widgets["qualitative"] = []
+    if predictive_active:
+        _add_page(pages, "predictive", "Forecast & ML")
+        page_widgets["predictive"] = []
     _add_page(pages, "learning", "Learning memory")
     page_widgets["learning"] = []
 
@@ -372,6 +386,40 @@ def build_dashboard_spec(result: Dict[str, Any]) -> Dict[str, Any]:
                         f"{ORIGIN_LABELS.get(str(top_theme.get('origin')), _label(top_theme.get('origin')))}"
                     ),
                     tone="neutral",
+                )
+            )
+
+    if predictive_active:
+        series_forecast_count = int(
+            predictive_summary.get("series_forecast_count") or 0
+        )
+        indicator_forecast_count = int(
+            predictive_summary.get("indicator_forecast_count") or 0
+        )
+        forecast_count = series_forecast_count + indicator_forecast_count
+        if forecast_count:
+            kpis.append(
+                _kpi(
+                    "kpi-forecast-count",
+                    "Model-based forecasts",
+                    forecast_count,
+                    helper=(
+                        f"{series_forecast_count} series • "
+                        f"{indicator_forecast_count} indicator trajectory • "
+                        "estimates requiring review"
+                    ),
+                    tone="neutral",
+                )
+            )
+        emerging_count = int(predictive_summary.get("emerging_theme_count") or 0)
+        if emerging_count:
+            kpis.append(
+                _kpi(
+                    "kpi-emerging-themes",
+                    "Emerging qualitative theme signals",
+                    emerging_count,
+                    helper="Signals to investigate, not confirmed trends",
+                    tone="warning",
                 )
             )
 
@@ -1000,6 +1048,604 @@ def build_dashboard_spec(result: Dict[str, Any]) -> Dict[str, Any]:
                 ),
                 span=12,
             )
+
+    # ---- Forecast & ML page -------------------------------------------
+    if predictive_active:
+        pred_stats = (
+            predictive.get("statistical")
+            if isinstance(predictive.get("statistical"), dict)
+            else {}
+        )
+        pred_qual = (
+            predictive.get("qualitative")
+            if isinstance(predictive.get("qualitative"), dict)
+            else {}
+        )
+        pred_ml = (
+            predictive.get("ml")
+            if isinstance(predictive.get("ml"), dict)
+            else {}
+        )
+
+        # Series forecasts: observed history plus projected values and bounds.
+        for index, item in enumerate(
+            (pred_stats.get("series_forecasts") or [])[:4]
+        ):
+            data: List[Dict[str, Any]] = []
+            for point in item.get("history") or []:
+                if point.get("date") is not None and point.get("value") is not None:
+                    data.append(
+                        {
+                            "x": point.get("date"),
+                            "y": point.get("value"),
+                            "series": "Observed",
+                        }
+                    )
+            forecast_rows = item.get("forecast") or []
+            for point in forecast_rows:
+                if point.get("date") is None or point.get("value") is None:
+                    continue
+                data.append(
+                    {
+                        "x": point.get("date"),
+                        "y": point.get("value"),
+                        "series": "Forecast",
+                    }
+                )
+                if point.get("lower") is not None:
+                    data.append(
+                        {
+                            "x": point.get("date"),
+                            "y": point.get("lower"),
+                            "series": "Lower bound",
+                        }
+                    )
+                if point.get("upper") is not None:
+                    data.append(
+                        {
+                            "x": point.get("date"),
+                            "y": point.get("upper"),
+                            "series": "Upper bound",
+                        }
+                    )
+            if not data:
+                continue
+            metric = _label(item.get("metric"), "Metric")
+            group = _label(item.get("group"), "All")
+            title = (
+                f"Forecast — {metric}"
+                if group == "All"
+                else f"Forecast — {metric} ({group})"
+            )
+            metrics = item.get("metrics") or {}
+            subtitle_parts = [
+                f"Model: {_label(item.get('model'), 'unknown')}",
+                f"confidence: {_label(item.get('confidence'), 'low')}",
+                f"evaluation: {_label(metrics.get('evaluation'), 'unknown')}",
+            ]
+            if metrics.get("rmse") is not None:
+                subtitle_parts.append(f"RMSE: {metrics.get('rmse')}")
+            if metrics.get("mape_pct") is not None:
+                subtitle_parts.append(f"MAPE: {metrics.get('mape_pct')}%")
+            subtitle_parts.append(
+                f"{round(float(item.get('confidence_level') or 0.95) * 100)}% interval"
+            )
+            add_chart(
+                "predictive",
+                _chart(
+                    f"pred-series-{index + 1}",
+                    title,
+                    "line",
+                    data,
+                    subtitle=" • ".join(subtitle_parts),
+                    x_label="Date",
+                    y_label=f"Value{_unit_text(item.get('unit'))}",
+                    value_format="number",
+                    empty_message="No forecast points are available.",
+                ),
+                span=6,
+            )
+
+        # Indicator trajectory forecasts.
+        indicator_forecasts = [
+            item
+            for item in (pred_stats.get("indicator_forecasts") or [])
+            if isinstance(item, dict) and item.get("status") == "ok"
+        ]
+        projected_rows = [
+            {
+                "label": _label(item.get("title"), "Indicator"),
+                "value": item.get("projected_progress_pct"),
+                "series": _label(item.get("projected_status"), "unknown"),
+                "detail": (
+                    f"Target probability: {item.get('target_probability_pct')}%"
+                    if item.get("target_probability_pct") is not None
+                    else None
+                ),
+            }
+            for item in indicator_forecasts
+            if item.get("projected_progress_pct") is not None
+        ]
+        if projected_rows:
+            add_chart(
+                "predictive",
+                _chart(
+                    "pred-indicator-progress",
+                    "Projected indicator progress at forecast horizon",
+                    "bar",
+                    projected_rows[:25],
+                    subtitle=(
+                        "Model-based projection of baseline-to-target progress. "
+                        "Estimates require review against programme context."
+                    ),
+                    orientation="horizontal",
+                    x_label="Projected progress (%)",
+                    y_label="Indicator",
+                    series_label="Projected status",
+                    value_format="percent",
+                    value_label="Projected progress",
+                ),
+                span=7,
+            )
+        if indicator_forecasts:
+            indicator_rows = []
+            for item in indicator_forecasts[:100]:
+                forecast_rows = item.get("forecast") or []
+                latest_value = (
+                    forecast_rows[-1].get("value") if forecast_rows else None
+                )
+                indicator_rows.append(
+                    {
+                        "title": item.get("title"),
+                        "current_progress_pct": item.get("current_progress_pct"),
+                        "projected_progress_pct": item.get("projected_progress_pct"),
+                        "projected_status": STATUS_LABELS.get(
+                            str(item.get("projected_status") or ""),
+                            _label(item.get("projected_status"), "—"),
+                        ),
+                        "latest_forecast_value": latest_value,
+                        "target": item.get("target"),
+                        "target_probability_pct": item.get("target_probability_pct"),
+                        "target_date": item.get("target_date"),
+                        "estimated_target_date": item.get("estimated_target_date"),
+                        "model": item.get("model"),
+                        "confidence": item.get("confidence"),
+                        "rmse": (item.get("metrics") or {}).get("rmse"),
+                    }
+                )
+            add_table(
+                "predictive",
+                _table_widget(
+                    "pred-indicator-table",
+                    "Indicator trajectory forecasts",
+                    [
+                        {"key": "title", "label": "Indicator", "type": "text"},
+                        {
+                            "key": "current_progress_pct",
+                            "label": "Current %",
+                            "type": "percent",
+                        },
+                        {
+                            "key": "projected_progress_pct",
+                            "label": "Projected %",
+                            "type": "percent",
+                        },
+                        {
+                            "key": "projected_status",
+                            "label": "Projected status",
+                            "type": "text",
+                        },
+                        {
+                            "key": "latest_forecast_value",
+                            "label": "Latest forecast",
+                            "type": "number",
+                        },
+                        {"key": "target", "label": "Target", "type": "number"},
+                        {
+                            "key": "target_probability_pct",
+                            "label": "Target probability",
+                            "type": "percent",
+                        },
+                        {"key": "target_date", "label": "Target date", "type": "text"},
+                        {
+                            "key": "estimated_target_date",
+                            "label": "Est. target date",
+                            "type": "text",
+                        },
+                        {"key": "model", "label": "Model", "type": "text"},
+                        {"key": "confidence", "label": "Confidence", "type": "text"},
+                        {"key": "rmse", "label": "RMSE", "type": "number"},
+                    ],
+                    indicator_rows,
+                    subtitle=(
+                        "Probabilities are model-based estimates and do not "
+                        "guarantee target achievement."
+                    ),
+                ),
+                span=12,
+            )
+
+        # Qualitative temporal forecasts.
+        buckets = pred_qual.get("buckets") or []
+        volume_forecast = (
+            pred_qual.get("volume_forecast")
+            if isinstance(pred_qual.get("volume_forecast"), dict)
+            else {}
+        )
+        if volume_forecast.get("status") == "ok":
+            data = [
+                {
+                    "x": bucket.get("date"),
+                    "y": bucket.get("record_count"),
+                    "series": "Observed",
+                }
+                for bucket in buckets
+                if bucket.get("date") is not None
+            ]
+            for point in volume_forecast.get("forecast") or []:
+                for key, label in (
+                    ("value", "Forecast"),
+                    ("lower", "Lower bound"),
+                    ("upper", "Upper bound"),
+                ):
+                    if point.get(key) is not None:
+                        data.append(
+                            {
+                                "x": point.get("date"),
+                                "y": point.get(key),
+                                "series": label,
+                            }
+                        )
+            if data:
+                add_chart(
+                    "predictive",
+                    _chart(
+                        "pred-qual-volume",
+                        "Qualitative record volume forecast",
+                        "line",
+                        data,
+                        subtitle=(
+                            f"{_label(pred_qual.get('cadence'), 'time')} buckets • "
+                            f"model: {_label(volume_forecast.get('model'), 'unknown')} • "
+                            f"confidence: {_label(volume_forecast.get('confidence'), 'low')} • "
+                            "projected counts, not observed volumes"
+                        ),
+                        x_label="Period",
+                        y_label="Records (observed / projected)",
+                        value_format="number",
+                    ),
+                    span=6,
+                )
+
+        sentiment_forecast = (
+            pred_qual.get("sentiment_forecast")
+            if isinstance(pred_qual.get("sentiment_forecast"), dict)
+            else {}
+        )
+        if sentiment_forecast.get("status") == "ok":
+            data = [
+                {
+                    "x": bucket.get("date"),
+                    "y": bucket.get("sentiment_mean_score"),
+                    "series": "Observed",
+                }
+                for bucket in buckets
+                if bucket.get("record_count")
+                and bucket.get("sentiment_mean_score") is not None
+            ]
+            for point in sentiment_forecast.get("forecast") or []:
+                for key, label in (
+                    ("value", "Forecast"),
+                    ("lower", "Lower bound"),
+                    ("upper", "Upper bound"),
+                ):
+                    if point.get(key) is not None:
+                        data.append(
+                            {
+                                "x": point.get("date"),
+                                "y": point.get(key),
+                                "series": label,
+                            }
+                        )
+            if data:
+                add_chart(
+                    "predictive",
+                    _chart(
+                        "pred-qual-sentiment",
+                        "Qualitative sentiment score forecast",
+                        "line",
+                        data,
+                        subtitle=(
+                            "Lexicon score per observed bucket and projected horizon • "
+                            f"confidence: {_label(sentiment_forecast.get('confidence'), 'low')}"
+                        ),
+                        x_label="Period",
+                        y_label="Mean lexicon sentiment score",
+                        value_format="number",
+                    ),
+                    span=6,
+                )
+
+        negative_forecast = (
+            pred_qual.get("negative_share_forecast")
+            if isinstance(pred_qual.get("negative_share_forecast"), dict)
+            else {}
+        )
+        if negative_forecast.get("status") == "ok":
+            data = []
+            for bucket in buckets:
+                count = bucket.get("record_count")
+                if isinstance(count, (int, float)) and count > 0:
+                    data.append(
+                        {
+                            "x": bucket.get("date"),
+                            "y": round(
+                                float(bucket.get("negative_count") or 0)
+                                / float(count)
+                                * 100,
+                                2,
+                            ),
+                            "series": "Observed",
+                        }
+                    )
+            for point in negative_forecast.get("forecast") or []:
+                for key, label in (
+                    ("value", "Forecast"),
+                    ("lower", "Lower bound"),
+                    ("upper", "Upper bound"),
+                ):
+                    if point.get(key) is not None:
+                        data.append(
+                            {
+                                "x": point.get("date"),
+                                "y": round(float(point.get(key)) * 100, 2),
+                                "series": label,
+                            }
+                        )
+            if data:
+                add_chart(
+                    "predictive",
+                    _chart(
+                        "pred-qual-negative-share",
+                        "Negative-sentiment share forecast",
+                        "line",
+                        data,
+                        subtitle=(
+                            "Share of qualitative records with negative lexicon sentiment • "
+                            f"confidence: {_label(negative_forecast.get('confidence'), 'low')}"
+                        ),
+                        x_label="Period",
+                        y_label="Negative-sentiment share (%)",
+                        value_format="percent",
+                    ),
+                    span=6,
+                )
+
+        theme_forecasts = pred_qual.get("theme_forecasts") or []
+        if theme_forecasts:
+            add_table(
+                "predictive",
+                _table_widget(
+                    "pred-qual-theme-table",
+                    "Qualitative theme trajectories",
+                    [
+                        {"key": "theme", "label": "Theme", "type": "text"},
+                        {"key": "trend", "label": "Signal", "type": "text"},
+                        {"key": "total_count", "label": "Total", "type": "integer"},
+                        {"key": "recent_count", "label": "Recent", "type": "integer"},
+                        {"key": "earlier_count", "label": "Earlier", "type": "integer"},
+                        {"key": "change_pct", "label": "Change %", "type": "number"},
+                        {
+                            "key": "next_forecast_value",
+                            "label": "Next forecast",
+                            "type": "number",
+                        },
+                        {"key": "confidence", "label": "Confidence", "type": "text"},
+                        {"key": "model", "label": "Model", "type": "text"},
+                    ],
+                    [
+                        {
+                            "theme": item.get("theme"),
+                            "trend": item.get("trend"),
+                            "total_count": item.get("total_count"),
+                            "recent_count": item.get("recent_count"),
+                            "earlier_count": item.get("earlier_count"),
+                            "change_pct": item.get("change_pct"),
+                            "next_forecast_value": item.get("next_forecast_value"),
+                            "confidence": item.get("confidence"),
+                            "model": item.get("model"),
+                        }
+                        for item in theme_forecasts[:12]
+                    ],
+                    subtitle=(
+                        "Theme trajectories extrapolate the supplied approved, "
+                        "de-identified record mix and do not represent population prevalence."
+                    ),
+                ),
+                span=12,
+            )
+
+        emerging_themes = pred_qual.get("emerging_themes") or []
+        if emerging_themes:
+            add_notes(
+                "predictive",
+                _note_widget(
+                    "pred-emerging-themes",
+                    "Emerging or rising qualitative themes — signals for review",
+                    [
+                        f"{_label(item.get('theme'), 'Theme')}: "
+                        f"{_label(item.get('rationale'), item.get('status'))}"
+                        for item in emerging_themes[:8]
+                    ],
+                    kind="insights",
+                ),
+                span=6,
+            )
+
+        # Machine-learning outputs on sanitized qualitative records.
+        classifier = (
+            pred_ml.get("category_classifier")
+            if isinstance(pred_ml.get("category_classifier"), dict)
+            else {}
+        )
+        if classifier.get("status") == "trained":
+            predictions = classifier.get("predictions") or []
+            if predictions:
+                add_table(
+                    "predictive",
+                    _table_widget(
+                        "pred-ml-category-table",
+                        "Predicted qualitative categories — suggestions requiring review",
+                        [
+                            {"key": "record_id", "label": "Record", "type": "text"},
+                            {
+                                "key": "predicted_category",
+                                "label": "Predicted category",
+                                "type": "text",
+                            },
+                            {
+                                "key": "confidence_pct",
+                                "label": "Confidence",
+                                "type": "percent",
+                            },
+                            {
+                                "key": "probabilities_text",
+                                "label": "Top probabilities",
+                                "type": "text",
+                            },
+                        ],
+                        [
+                            {
+                                "record_id": item.get("record_id"),
+                                "predicted_category": item.get("predicted_category"),
+                                "confidence_pct": round(
+                                    float(item.get("confidence") or 0) * 100, 1
+                                ),
+                                "probabilities_text": "; ".join(
+                                    f"{row.get('category')}: "
+                                    f"{round(float(row.get('probability') or 0) * 100, 1)}%"
+                                    for row in (item.get("probabilities") or [])
+                                ),
+                            }
+                            for item in predictions[:50]
+                        ],
+                        subtitle=(
+                            f"TF-IDF classifier trained only on this project's labelled "
+                            f"records ({classifier.get('training_accuracy')} training-set accuracy)."
+                        ),
+                    ),
+                    span=12,
+                )
+
+        clusters = (
+            pred_ml.get("topic_clusters")
+            if isinstance(pred_ml.get("topic_clusters"), dict)
+            else {}
+        )
+        if clusters.get("status") == "ok" and clusters.get("clusters"):
+            add_table(
+                "predictive",
+                _table_widget(
+                    "pred-ml-cluster-table",
+                    "Exploratory qualitative topic clusters",
+                    [
+                        {"key": "cluster_id", "label": "Cluster", "type": "text"},
+                        {"key": "label", "label": "Label", "type": "text"},
+                        {"key": "record_count", "label": "Records", "type": "integer"},
+                        {"key": "top_terms", "label": "Top terms", "type": "list"},
+                        {
+                            "key": "mean_sentiment_score",
+                            "label": "Mean sentiment",
+                            "type": "number",
+                        },
+                        {"key": "date_start", "label": "Start", "type": "text"},
+                        {"key": "date_end", "label": "End", "type": "text"},
+                    ],
+                    clusters.get("clusters")[:20],
+                    subtitle=(
+                        "Unsupervised TF-IDF k-means groupings are exploratory and "
+                        "require human interpretation."
+                    ),
+                ),
+                span=12,
+            )
+
+        # Predictive observations and methodology notes.
+        pred_observations = [
+            str(item)
+            for item in (predictive.get("observations") or [])
+            if str(item).strip()
+        ]
+        if pred_observations:
+            add_notes(
+                "predictive",
+                _note_widget(
+                    "pred-observations",
+                    "Forecast observations",
+                    pred_observations[:14],
+                    kind="insights",
+                ),
+                span=6 if emerging_themes else 12,
+            )
+        method_items: List[str] = [
+            str(
+                predictive.get("label")
+                or "Forecasts and ML outputs require human review."
+            )
+        ]
+        method_items.append(
+            "Time-series forecasts compare linear trend, Holt linear exponential "
+            "smoothing, ridge AR(1), and naive baselines using a holdout backtest "
+            "when enough points are available."
+        )
+        method_items.append(
+            "Forecast intervals are approximate residual-based intervals; "
+            "uncertainty grows with the forecast horizon."
+        )
+        method_items.append(
+            "Machine-learning models are trained in-memory on this project's "
+            "sanitized records only; no raw text is stored and no cross-project "
+            "training occurs."
+        )
+        component_status = predictive.get("component_status") or {}
+        method_items.append(
+            "Component status: statistical="
+            f"{_label(component_status.get('statistical'), 'unknown')}, "
+            f"qualitative={_label(component_status.get('qualitative'), 'unknown')}, "
+            f"ml={_label(component_status.get('ml'), 'unknown')}."
+        )
+        if classifier.get("status") == "trained":
+            accuracy = classifier.get("training_accuracy")
+            accuracy_text = (
+                f"{round(float(accuracy) * 100, 1)}%"
+                if isinstance(accuracy, (int, float))
+                else "unavailable"
+            )
+            method_items.append(
+                f"Category classifier: {_label(classifier.get('method'), 'unknown')} "
+                f"with training-set accuracy {accuracy_text}; predictions are statistical "
+                "suggestions, not verified labels."
+            )
+        if clusters.get("status") == "ok":
+            method_items.append(
+                f"Exploratory topic clusters: {clusters.get('cluster_count')} cluster(s) "
+                "from sanitized text; clusters are not validated themes."
+            )
+        for warning in (predictive.get("warnings") or [])[:10]:
+            if str(warning).strip() and str(warning) not in method_items:
+                method_items.append(str(warning))
+        if predictive.get("caveat"):
+            method_items.append(str(predictive["caveat"]))
+        add_notes(
+            "predictive",
+            _note_widget(
+                "pred-methodology",
+                "Forecast and ML methodology, uncertainty, and human review",
+                method_items[:18],
+                kind="warnings",
+            ),
+            span=6 if pred_observations and emerging_themes else 12,
+        )
 
     # ---- Learning memory page -----------------------------------------
     learning_items: List[str] = []

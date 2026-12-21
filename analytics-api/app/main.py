@@ -264,6 +264,18 @@ def create_app(
             persist=True,
         )
 
+    @router.post("/forecast")
+    async def forecast(request: Request, payload: AnalyzeRequest) -> Dict[str, Any]:
+        """Run full analysis with predictive/forecast and ML outputs."""
+        return await analyze_project(
+            payload,
+            settings=resolved_settings,
+            ollama=resolved_ollama,
+            store=request.app.state.store,
+            mode="full",
+            persist=True,
+        )
+
     @router.post("/analyze/html", response_class=HTMLResponse)
     async def analyze_html(request: Request, payload: AnalyzeRequest):
         result = await analyze_project(

@@ -448,11 +448,14 @@ reporting works when AI is disabled or unavailable.
 
 `analytics-api/` contains a standalone Python/FastAPI analytics service backed
 by Ollama. It analyzes project-scoped statistical and qualitative data,
-maintains per-project analysis memory (change detection, not model
-fine-tuning), returns KPI/chart/table dashboard specifications, and renders a
-standalone offline interactive HTML dashboard. AI-assisted themes and briefs
-are drafts requiring human review; restricted/confidential qualitative records
-and direct identifier patterns are filtered before analysis or AI calls.
+maintains per-project analysis memory (change detection, not fine-tuning),
+runs pure-numpy predictive forecasting and ML (backtested time-series and
+indicator forecasts, qualitative volume/sentiment/theme trend forecasts,
+TF-IDF category prediction and k-means clustering), returns
+KPI/chart/table dashboard specifications, and renders a standalone offline
+interactive HTML dashboard. AI-assisted themes/briefs and forecast/ML outputs
+are reviewable estimates; restricted/confidential qualitative records and direct
+identifier patterns are filtered before analysis, AI calls, or ML features.
 
 It is not wired into the Node/React app yet. See `analytics-api/README.md` for
 local setup, environment variables, endpoints, privacy controls, Docker, and

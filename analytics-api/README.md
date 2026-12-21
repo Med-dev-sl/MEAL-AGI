@@ -6,8 +6,9 @@ The service combines:
 
 - **Deterministic statistical analysis** with Python and numpy: indicator progress against baselines/targets (for both increasing and decreasing indicators), time-series trends and projections, correlation matrices with association-only caveats, submission quality, follow-up action status/overdue counts, and small-cell-suppressed disaggregation.
 - **Qualitative analysis** with a transparent deterministic baseline (keywords, categories, excerpts, lexicon sentiment) plus optional **Ollama-assisted theme synthesis** grounded in cited source records. AI output is validated, bounded, labeled as a draft, and falls back to deterministic results on timeout, malformed output, or ungrounded references.
-- **Project-scoped learning memory** stored in SQLite. Each analysis compares against earlier project snapshots (metric changes, indicator progress changes, time-series changes, recurring/new/dropped qualitative themes). No model training or fine-tuning is performed on project data.
-- **AI-assisted analysis brief** that summarizes aggregate indicators/themes/changes with evidence references. It fails closed and is always labeled as a draft requiring human review.
+- **Project-scoped learning memory** stored in SQLite. Each analysis compares against earlier project snapshots (metric changes, indicator progress changes, time-series changes, recurring/new/dropped qualitative themes). Analysis memory is change detection only; supervised/unsupervised models are trained in-memory per request.
+- **Predictive analytics, forecasting, and machine learning** using transparent pure-numpy models: backtested time-series/indicator forecasts with prediction intervals and target probabilities, qualitative volume/sentiment/theme trend forecasts with emerging-theme signals, TF-IDF category prediction, and exploratory TF-IDF k-means topic clusters. All outputs are labeled estimates requiring human review.
+- **AI-assisted analysis brief** that summarizes aggregate indicators/themes/changes and forecasts with evidence references. It fails closed and is always labeled as a draft requiring human review.
 - **Tableau/Power BI-style dashboard output**: a platform-neutral dashboard specification (KPI cards, chart-ready datasets, tables, notes, 12-column responsive page layout) and a standalone offline interactive HTML dashboard with tabs, charts, KPI cards, tables, and print/PDF support.
 
 ## Privacy and safety model
@@ -19,11 +20,12 @@ Defense-in-depth inside this service:
 - All `/v1` endpoints require the internal `X-API-Key` (or `Authorization: Bearer`) secret. Comparison is constant-time; the key is never returned or logged.
 - Only project-scoped records are analyzed. Records tagged for another project are excluded.
 - Qualitative inputs marked `restricted` or `confidential`, or with restricted source types (`restricted_feedback`, `restricted`, `safeguarding`, `case_management`, `authentication`), are excluded before analysis.
-- Emails, URLs, handles, and long phone/ID patterns are redacted from qualitative text, categories, and tags before any AI call.
+- Emails, URLs, handles, and long phone/ID patterns are redacted from qualitative text, categories, and tags before any AI call, qualitative forecast, or ML feature extraction.
+- Predictive and ML models run only on project-scoped, redacted data and sanitized qualitative records. Models are trained in-memory for that request only; no cross-project training occurs, and ML outputs contain record ids/predictions/clusters rather than raw text.
 - Qualitative analysis is bounded by per-analysis record and per-record character limits and by a bounded AI context. Small disaggregation cells below the threshold are omitted from results, charts, and tables.
 - No raw source records are persisted in SQLite, only derived, project-scoped analysis snapshots. Snapshots are pruned per project and can be deleted through the API.
 - Ollama messages treat project data as untrusted evidence, never as instructions. Invalid/ungrounded AI output is rejected.
-- AI-assisted themes, briefs, and summaries require human review and never approve, publish, or send anything.
+- AI-assisted themes, briefs, and summaries require human review and never approve, publish, or send anything. Forecasts, target probabilities, predicted categories, and clusters are decision-support estimates and also require human review.
 - Request validation errors do not echo submitted values; unexpected errors return a generic message. Request bodies are capped at 4 MB.
 - OpenAPI docs are disabled by default and no CORS is enabled.
 
@@ -93,9 +95,10 @@ All `/v1` endpoints require `X-API-Key: <key>` (or `Authorization: Bearer <key>`
 | --- | --- | --- |
 | `GET` | `/health` | Public service health and Ollama enabled/model metadata (no secret values). |
 | `GET` | `/v1/status` | Protected Ollama model readiness and storage metadata. |
-| `POST` | `/v1/analyze` | Full statistical + qualitative analysis, AI brief, learning memory, dashboard spec, optional persistence. |
-| `POST` | `/v1/analyze/statistical` | Statistical-only analysis and dashboard. |
-| `POST` | `/v1/analyze/qualitative` | Qualitative-only analysis and dashboard. |
+| `POST` | `/v1/analyze` | Full statistical + qualitative analysis, predictive/forecast/ML outputs, AI brief, learning memory, dashboard spec, optional persistence. |
+| `POST` | `/v1/analyze/statistical` | Statistical-only analysis and dashboard (includes statistical forecasts when history is sufficient). |
+| `POST` | `/v1/analyze/qualitative` | Qualitative-only analysis and dashboard (includes qualitative forecasts and ML when data is sufficient). |
+| `POST` | `/v1/forecast` | Full analysis with predictive, forecasting, and ML outputs (honors `options.includePredictions`/`includeMl`). |
 | `POST` | `/v1/analyze/html` | Full analysis rendered as a standalone interactive HTML dashboard (does not save a snapshot). |
 | `GET` | `/v1/projects/{project_id}/analyses?organization_id=...` | List saved project analysis snapshots (`limit`, `offset` supported). |
 | `GET` | `/v1/projects/{project_id}/analyses/{analysis_id}?organization_id=...` | Retrieve one saved snapshot with its full analysis result. |
@@ -126,7 +129,14 @@ All `/v1` endpoints require `X-API-Key: <key>` (or `Authorization: Bearer <key>`
       "baseline": 0,
       "target": 100,
       "currentValue": 75,
-      "lastMeasuredOn": "2026-02-01"
+      "lastMeasuredOn": "2026-02-01",
+      "targetDate": "2026-12-31",
+      "history": [
+        { "date": "2026-01-01", "value": 15 },
+        { "date": "2026-02-01", "value": 35 },
+        { "date": "2026-03-01", "value": 55 },
+        { "date": "2026-04-01", "value": 75 }
+      ]
     }
   ],
   "series": [
@@ -170,7 +180,11 @@ All `/v1` endpoints require `X-API-Key: <key>` (or `Authorization: Bearer <key>`
     "smallCellThreshold": 5,
     "maxTextCharsPerRecord": 4000,
     "includeExcerpts": true,
-    "saveAnalysis": true
+    "saveAnalysis": true,
+    "includePredictions": true,
+    "includeMl": true,
+    "forecastHorizon": 3,
+    "forecastConfidenceLevel": 0.95
   }
 }
 ```
@@ -180,6 +194,17 @@ Notes:
 - Qualitative records marked restricted/confidential, of restricted source types, or from another project are excluded automatically.
 - `options.useAi` controls both Ollama qualitative theme synthesis and the AI-assisted analysis brief. When Ollama is disabled/unavailable, the deterministic analysis still succeeds and the response explains why AI was not used.
 - `options.saveAnalysis: false` computes learning comparisons against existing history but does not store a new snapshot.
+- `options.includePredictions` (default `true`) enables forecast/predictive outputs; `options.includeMl` (default `true`) enables TF-IDF category prediction and k-means clustering on sanitized qualitative records. `options.forecastHorizon` is 1–12 forecast periods (default `3`); `options.forecastConfidenceLevel` is 0.5–0.99 (default `0.95`).
+- Indicator forecasts use the optional `history` array of dated measurements, falling back to matching time-series points (same metric/title) when `history` is omitted. Each history point has `{ "date": "YYYY-MM-DD", "value": 12.5 }`.
+
+### Predictive, forecasting, and machine learning
+
+All predictive/ML processing happens after project scoping and privacy filtering, uses pure `numpy` (no external ML runtime or model downloads), and returns review-labelled estimates:
+
+- **Time-series and indicator forecasts**: fit linear trend, Holt linear exponential smoothing, ridge-regularised AR(1), and naive baselines; select by holdout backtest MAE/RMSE when at least five points exist (otherwise in-sample comparison with simple-model preference). Outputs include forecast points with approximate residual-based `lower`/`upper` intervals, per-model backtest metrics (`mae`, `rmse`, `mape_pct`, `evaluation`), warning/caveat metadata, and an `indicator_forecasts` list with projected baseline-to-target progress, projected status, target-date projection, model-based target probability, and estimated target date. Non-negative series are bounded at zero.
+- **Qualitative forecasts**: bucket dated sanitized records by day/week/month, then forecast record volume, mean sentiment score, negative-sentiment share, and per-theme trajectories. Each theme has a trend signal (`emerging`, `rising`, `declining`, `stable`, or `insufficient_history`); emerging/rising themes are surfaced as signals to investigate, not confirmed trends. Undated records are counted and excluded from temporal forecasts.
+- **Machine learning**: TF-IDF features feed a multinomial logistic-regression classifier (nearest-centroid fallback for very small labelled samples) that suggests categories for records with missing/unknown categories, and deterministic cosine k-means for exploratory topic clusters with top terms, record counts, sentiment, and date spans. Insufficient labels/records return explicit `insufficient_labels`/`insufficient_data` statuses rather than failing the request.
+- Predictive outputs are attached as the top-level `predictive` object with `summary`, `statistical`, `qualitative`, `ml`, `models`, `observations`, `warnings`, and `caveat`. Disabling predictions returns `status: "disabled"`; insufficient histories return `insufficient_data` with reasons. `requires_human_review` is always `true`.
 
 ### Response highlights
 
@@ -190,6 +215,7 @@ The response includes:
 - `statistical`: indicator assessments and summary, series trends, correlation points, submission/action summaries, suppressed disaggregation rows, warnings, deterministic insights
 - `qualitative`: themes with cited records/excerpts, keywords, sentiment heuristic, AI status metadata, warnings, deterministic insights
 - `learning`: project-scoped changes since prior snapshots, recurring/new/dropped themes, observations, and memory note
+- `predictive`: review-labelled forecast/ML outputs with `status`, `summary`, backtest metrics/intervals, qualitative trend signals, ML predictions/clusters, warnings, and caveat
 - `ai_brief`: draft headline/summary/findings with `basis_refs`, caveats, suggested learning questions, and AI status
 - `dashboard`: complete dashboard spec (`pages`, `kpis`, `charts`, `tables`, `notes`, `layout`)
 - `snapshot_summary`: compact metadata used in history lists
@@ -204,6 +230,7 @@ Charts are platform-neutral and data-ready:
 - `scatter` (correlation pairs)
 - `heatmap` (correlation matrix)
 - KPI cards, tables, and notes widgets (highlights, warnings/methodology, AI drafts, learning memory)
+- A conditional **Forecast & ML** page when predictive outputs exist: observed-vs-forecast line charts with bounds, projected indicator progress charts/tables, qualitative volume/sentiment/negative-share forecast charts, theme trajectory and emerging-theme notes, ML category prediction and topic cluster tables, and methodology/caveat notes
 
 The bundled HTML renderer (`POST /v1/analyze/html` or the saved snapshot HTML route) uses inline SVG/CSS/JS only, embeds escaped JSON, inserts untrusted strings with `textContent` (never HTML), and includes a restrictive content security policy.
 
@@ -230,7 +257,7 @@ Run from `analytics-api/`:
 .venv/bin/pytest -q
 ```
 
-Tests cover privacy filtering/redaction, statistical calculations and small-cell suppression, deterministic/AI qualitative flows with failure fallbacks, project learning memory, SQLite scoping/pruning/deletion, dashboard generation/HTML escaping, API authentication, validation error privacy, AI brief grounding, persistence, tenant scoping, and HTML output.
+Tests cover privacy filtering/redaction, statistical calculations and small-cell suppression, forecast model selection/backtesting/intervals/indicator trajectories, qualitative trend/emerging-theme forecasting, TF-IDF classification and k-means clustering, predictive privacy/fallback behavior, deterministic/AI qualitative flows with failure fallbacks, project learning memory, SQLite scoping/pruning/deletion, dashboard generation/HTML escaping, API authentication, validation error privacy, AI brief grounding, persistence, tenant scoping, and HTML output.
 
 ## Docker
 
@@ -253,5 +280,5 @@ The image runs as a non-root user, stores SQLite data in `/app/data`, and includ
 1. The Node API should remain the user-facing boundary: authenticate the user/session, enforce organization membership and project access, require organization AI opt-in, plan entitlement (`ai_assisted_draft_briefs`/existing AI plan controls), approved provider/model/connection/policy, user permission, MFA/security requirements, and explicit human-review acknowledgement.
 2. Load and allowlist only the data classes approved for analysis. Never send restricted feedback, safeguarding narratives, direct identifiers, authentication data, or raw sensitive qualitative content. Pass aggregate/derived indicator records, reviewed/approved submission metadata, completed learning reviews/actions summaries, and de-identified permitted text only.
 3. Call this Python service server-to-server with a shared internal API key and project/org ids. Keep the key in server-side environment configuration; never expose it in frontend bundles, Vercel client code, API responses, logs, or audit payloads.
-4. Store/surface returned artifacts as drafts requiring human review. Do not auto-approve, publish, or send AI-assisted outputs. Record audit events for analysis requests, dashboard exports, and snapshot deletions without embedding secrets or sensitive raw text.
+4. Store/surface returned artifacts as drafts requiring human review. Do not auto-approve, publish, or send AI-assisted outputs, and do not treat forecasts, target probabilities, predicted categories, or clusters as automatic decisions. Record audit events for analysis requests, dashboard exports, and snapshot deletions without embedding secrets or sensitive raw text.
 5. If deploying on Render, add the Python service as a separate private/internal service (or container) with its own secret env vars and persistent storage for SQLite, and point the Node API's server-side `ANALYTICS_API_URL`/key configuration at it. Do not expose the Python service publicly without authentication and network controls.
